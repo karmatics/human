@@ -1,0 +1,86 @@
+{
+  "name": "human",
+  "version": "1.0.2",
+  "description": "Interactive Three.js 3D Human visualizer & composable Lego viewer/editor slices",
+  "type": "luno-web-app",
+  "mainClass": "Human",
+  "entrypoint": {
+    "file": "src/Human.js",
+    "class": "Human",
+    "method": "run"
+  },
+  "main": [
+    "src/SquircleSurface.js",
+    "src/HumanPresets.js",
+    "src/HeadBuilder.js",
+    "src/TorsoBuilder.js",
+    "src/TorsoTweaker.js",
+    "src/HandBuilder.js",
+    "src/FootBuilder.js",
+    "src/RotationGizmo.js",
+    "src/HumanHistory.js",
+    "src/HumanUI.js",
+    "src/Human.js"
+  ],
+  "slices": {
+    "viewer": {
+      "files": [
+        "src/SquircleSurface.js",
+        "src/HumanPresets.js",
+        "src/HeadBuilder.js",
+        "src/TorsoBuilder.js",
+        "src/HandBuilder.js",
+        "src/FootBuilder.js",
+        "src/Human.js"
+      ],
+      "description": "Lightweight parametric 3D Human mesh builder & posing API (zero editor UI)"
+    },
+    "editor": {
+      "dependsOn": ["viewer"],
+      "files": [
+        "Library/GeometryInspector.js",
+        "src/RotationGizmo.js",
+        "src/HumanHistory.js",
+        "src/TorsoTweaker.js",
+        "src/HumanUI.js"
+      ],
+      "description": "Interactive 3D rotation gizmo, sculpting UI, history & GeometryInspector"
+    }
+  },
+  "library": [
+    "DomBasics.js",
+    "UITools.js",
+    "ThreeJSLoader.js",
+    "GeometryInspector.js"
+  ],
+  "styles": [
+    "css/teacup.css"
+  ],
+  "visibilitySets": {
+    "viewer-core": [
+      "human/luno.json",
+      "human/src/SquircleSurface.js",
+      "human/src/HumanPresets.js",
+      "human/src/HeadBuilder.js",
+      "human/src/TorsoBuilder.js",
+      "human/src/HandBuilder.js",
+      "human/src/FootBuilder.js",
+      "human/src/Human.js"
+    ],
+    "editor-ui": [
+      "human/luno.json",
+      "Library/GeometryInspector.js",
+      "human/src/RotationGizmo.js",
+      "human/src/HumanHistory.js",
+      "human/src/TorsoTweaker.js",
+      "human/src/HumanUI.js"
+    ]
+  },
+  "processedCountSinceCheckpoint": 0,
+  "changedMethods": {
+    "Library/ThreeJSLoader.js": "2026-09-06T02:27:58.556Z",
+    "src/Human.js": "2026-09-06T02:27:58.556Z"
+  },
+  "lastCheckpointTime": "2026-11-25T03:56:50.450Z",
+  "pendingCheckpointDescription": "Clean fork initialized from teacup"
+}
