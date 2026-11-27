@@ -148,80 +148,92 @@ class Human {
       }
 
   async start() {
-            if (typeof DomBasics !== 'undefined' && typeof globalThis.makeElement === 'undefined') {
-              DomBasics.run();
-            }
-
-            let host = this.container;
-            if (typeof host === 'string') {
-              host = document.getElementById(host);
-            } else if (host && typeof host === 'object' && !(host instanceof Element)) {
-              if (typeof host.containerId === 'string') {
-                host = document.getElementById(host.containerId);
-              } else if (host.container instanceof Element) {
-                host = host.container;
-              } else if (host.element instanceof Element) {
-                host = host.element;
+              if (typeof DomBasics !== 'undefined' && typeof globalThis.makeElement === 'undefined') {
+                DomBasics.run();
               }
-            }
 
-            if (!host || !host.style) {
-              host = document.getElementById('app-container') || document.body;
-            }
-            this.container = host;
-
-            host.innerHTML = '';
-            host.style.position = 'relative';
-            host.style.width = '100%';
-            host.style.height = '100%';
-            host.style.overflow = 'hidden';
-
-            const canvasWrap = document.createElement('div');
-            canvasWrap.id = 'human-canvas-container';
-            Object.assign(canvasWrap.style, {
-              position: 'absolute',
-              inset: '0',
-              width: '100%',
-              height: '100%',
-              background: 'radial-gradient(circle at 54% 38%, #202836 0%, #121720 62%, #0b0e14 100%)',
-            });
-            host.appendChild(canvasWrap);
-
-            this._ownsLoader = true;
-            this.loader = new ThreeJSLoader('human-canvas-container', {
-              cameraPos: { x: 0.88, y: 1.16, z: 2.58 },
-              enableControls: true,
-              environment: false,
-              lighting: true,
-              fov: 40,
-            });
-
-            await this.loader.init(canvasWrap);
-            this.THREE = this.loader.THREE;
-            this._raycaster = new this.THREE.Raycaster();
-
-            this._setupSceneExtras();
-            this.buildInto(this.THREE, this.loader.scene);
-            this.history?.initBaseline();
-            this._bindViewportPicking(canvasWrap);
-            this._bindKeyboardShortcuts();
-
-            if (typeof HumanUI !== 'undefined') {
-              this.ui = new HumanUI(this);
-              this.dialog = this.ui.build();
-              const bar = this.ui?.uiRefs?.btnInspect?.parentElement;
-              if (bar && typeof TorsoTweaker !== 'undefined' && typeof makeElement === 'function') {
-                bar.appendChild(makeElement('button', {
-                  className: 'hu-btn',
-                  title: 'Open Temporary Torso / Butt Tweaker',
-                  onClick: () => this.openTorsoTweaker(),
-                }, '🛠'));
+              let host = this.container;
+              if (typeof host === 'string') {
+                host = document.getElementById(host);
+              } else if (host && typeof host === 'object' && !(host instanceof Element)) {
+                if (typeof host.containerId === 'string') {
+                  host = document.getElementById(host.containerId);
+                } else if (host.container instanceof Element) {
+                  host = host.container;
+                } else if (host.element instanceof Element) {
+                  host = host.element;
+                }
               }
+
+              if (!host || !host.style) {
+                host = document.getElementById('app-container') || document.body;
+              }
+              this.container = host;
+
+              host.innerHTML = '';
+              host.style.position = 'relative';
+              host.style.width = '100%';
+              host.style.height = '100%';
+              host.style.overflow = 'hidden';
+
+              const canvasWrap = document.createElement('div');
+              canvasWrap.id = 'human-canvas-container';
+              Object.assign(canvasWrap.style, {
+                position: 'absolute',
+                inset: '0',
+                width: '100%',
+                height: '100%',
+                background: 'radial-gradient(circle at 54% 38%, #202836 0%, #121720 62%, #0b0e14 100%)',
+              });
+              host.appendChild(canvasWrap);
+
+              this._ownsLoader = true;
+              this.loader = new ThreeJSLoader('human-canvas-container', {
+                cameraPos: { x: 0.88, y: 1.16, z: 2.58 },
+                enableControls: true,
+                environment: false,
+                lighting: true,
+                fov: 40,
+              });
+
+              await this.loader.init(canvasWrap);
+              this.THREE = this.loader.THREE;
+              this._raycaster = new this.THREE.Raycaster();
+
+              this._setupSceneExtras();
+              this.buildInto(this.THREE, this.loader.scene);
+              this.history?.initBaseline();
+              this._bindViewportPicking(canvasWrap);
+              this._bindKeyboardShortcuts();
+
+              canvasWrap.addEventListener('dragover', (e) => {
+                if (e.dataTransfer?.types?.includes('Files')) e.preventDefault();
+              });
+              canvasWrap.addEventListener('drop', async (e) => {
+                const file = e.dataTransfer?.files?.[0];
+                if (!file) return;
+                const lower = file.name.toLowerCase();
+                if (!lower.endsWith('.fbx') && !lower.endsWith('.glb') && !lower.endsWith('.gltf')) return;
+                e.preventDefault();
+                const exp = this.openFBXExplorer(false);
+                if (exp) await exp.loadFromFile(file);
+              });
+
+              if (typeof HumanUI !== 'undefined') {
+                this.ui = new HumanUI(this);
+                this.dialog = this.ui.build();
+                const bar = this.ui?.uiRefs?.btnInspect?.parentElement;
+                if (bar && typeof TorsoTweaker !== 'undefined' && typeof makeElement === 'function') {
+                  bar.appendChild(makeElement('button', {
+                    className: 'hu-btn',
+                    title: 'Open Temporary Torso / Butt Tweaker',
+                    onClick: () => this.openTorsoTweaker(),
+                  }, '🛠'));
+                }
+              }
+
+              return this;
             }
-
-            return this;
-          }
-
   _setupSceneExtras() {
         const THREE = this.THREE;
         const { scene, renderer, controls } = this.loader;
@@ -695,137 +707,152 @@ class Human {
     }
 
   _refreshSelectedVisuals() {
-      const highlightLimb = this.shapeOptions.highlightSelectedLimb !== false;
-      const sel = this.selectedJoint;
-      const isTorsoSel = sel ? ['pelvis', 'lumbar', 'thorax'].includes(sel) : false;
-      const showAllAxes = Boolean(this.shapeOptions.showAxes);
-      for (const [name, sphere] of Object.entries(this.jointSpheres)) {
-        sphere.visible = this.shapeOptions.showJointSpheres;
-        sphere.material = sel && name === sel ? this.highlightMaterial : this.jointMaterial;
-        if (this.jointAxes[name]) {
-          this.jointAxes[name].visible = showAllAxes;
+        const hideBody = Boolean(this._hideParametricBody);
+        const highlightLimb = this.shapeOptions.highlightSelectedLimb !== false;
+        const sel = this.selectedJoint;
+        const isTorsoSel = sel ? ['pelvis', 'lumbar', 'thorax'].includes(sel) : false;
+        const showAllAxes = Boolean(this.shapeOptions.showAxes);
+        for (const [name, sphere] of Object.entries(this.jointSpheres)) {
+          sphere.visible = !hideBody && this.shapeOptions.showJointSpheres;
+          sphere.material = sel && name === sel ? this.highlightMaterial : this.jointMaterial;
+          if (this.jointAxes[name]) {
+            this.jointAxes[name].visible = !hideBody && showAllAxes;
+          }
         }
+        for (const sphere of (this.fingerJointSpheres || [])) {
+          sphere.visible = !hideBody && this.shapeOptions.showJointSpheres;
+          sphere.material = (sel && highlightLimb && sphere.userData.jointName === sel)
+            ? this.highlightMaterial
+            : this.jointMaterial;
+        }
+        for (const mesh of this.segmentMeshes) {
+          mesh.visible = !hideBody;
+          const isSelected = Boolean(sel) && highlightLimb && (
+            mesh.userData.isUnifiedTorso ? isTorsoSel : mesh.userData.jointName === sel
+          );
+          mesh.material = isSelected && this.selectedLimbMaterial ? this.selectedLimbMaterial : this.limbMaterial;
+        }
+        this._syncWireframeOverlays();
       }
-      for (const sphere of (this.fingerJointSpheres || [])) {
-        sphere.visible = this.shapeOptions.showJointSpheres;
-        sphere.material = (sel && highlightLimb && sphere.userData.jointName === sel)
-          ? this.highlightMaterial
-          : this.jointMaterial;
-      }
-      for (const mesh of this.segmentMeshes) {
-        const isSelected = Boolean(sel) && highlightLimb && (
-          mesh.userData.isUnifiedTorso ? isTorsoSel : mesh.userData.jointName === sel
-        );
-        mesh.material = isSelected && this.selectedLimbMaterial ? this.selectedLimbMaterial : this.limbMaterial;
-      }
-      this._syncWireframeOverlays();
-    }
 
   applyPose() {
-      const D2R = Math.PI / 180;
-      const j = this.joints;
-      const pose = this.pose;
+        const D2R = Math.PI / 180;
+        const j = this.joints;
+        const pose = this.pose;
 
-      if (j.pelvis && pose.pelvis) {
-        j.pelvis.rotation.set(pose.pelvis.x * D2R, pose.pelvis.y * D2R, pose.pelvis.z * D2R, 'YXZ');
-      }
-      if (j.lumbar && pose.lumbar) {
-        j.lumbar.rotation.set(pose.lumbar.x * D2R, pose.lumbar.y * D2R, pose.lumbar.z * D2R, 'YXZ');
-      }
-      if (j.thorax && pose.thorax) {
-        j.thorax.rotation.set(pose.thorax.x * D2R, pose.thorax.y * D2R, pose.thorax.z * D2R, 'YXZ');
-      }
-      if (j.neck && pose.neck) {
-        j.neck.rotation.set(pose.neck.x * D2R, pose.neck.y * D2R, pose.neck.z * D2R, 'YXZ');
-      }
-      if (j.head && pose.head) {
-        j.head.rotation.set(pose.head.x * D2R, pose.head.y * D2R, pose.head.z * D2R, 'YXZ');
-      }
+        if (j.pelvis && pose.pelvis) {
+          j.pelvis.rotation.set(pose.pelvis.x * D2R, pose.pelvis.y * D2R, pose.pelvis.z * D2R, 'YXZ');
+        }
+        if (j.lumbar && pose.lumbar) {
+          j.lumbar.rotation.set(pose.lumbar.x * D2R, pose.lumbar.y * D2R, pose.lumbar.z * D2R, 'YXZ');
+        }
+        if (j.thorax && pose.thorax) {
+          j.thorax.rotation.set(pose.thorax.x * D2R, pose.thorax.y * D2R, pose.thorax.z * D2R, 'YXZ');
+        }
+        if (j.neck && pose.neck) {
+          j.neck.rotation.set(pose.neck.x * D2R, pose.neck.y * D2R, pose.neck.z * D2R, 'YXZ');
+        }
+        if (j.head && pose.head) {
+          j.head.rotation.set(pose.head.x * D2R, pose.head.y * D2R, pose.head.z * D2R, 'YXZ');
+        }
 
-      const applyArm = (side, xSign) => {
-        const sh = j[`${side}Shoulder`];
-        const shP = pose[`${side}Shoulder`];
-        if (sh && shP) {
-          sh.rotation.set(-shP.flex * D2R, xSign * shP.twist * D2R, xSign * shP.abduct * D2R, 'ZXY');
-        }
-        const el = j[`${side}Elbow`];
-        const elP = pose[`${side}Elbow`] || {};
-        if (el) {
-          // Elbow acts as anatomical hinge; pronation/supination twists progressively along the forearm
-          el.rotation.set(-(elP.flex || 0) * D2R, 0, 0, 'XYZ');
-        }
-        this._updateForearmTwist(side);
+        const applyArm = (side, xSign) => {
+          const sh = j[`${side}Shoulder`];
+          const shP = pose[`${side}Shoulder`];
+          if (sh && shP) {
+            sh.rotation.set(-shP.flex * D2R, xSign * shP.twist * D2R, xSign * shP.abduct * D2R, 'ZXY');
+          }
+          const el = j[`${side}Elbow`];
+          const elP = pose[`${side}Elbow`] || {};
+          if (el) {
+            el.rotation.set(-(elP.flex || 0) * D2R, 0, 0, 'XYZ');
+          }
+          this._updateForearmTwist(side);
 
-        const wr = j[`${side}Wrist`];
-        const wrP = pose[`${side}Wrist`] || {};
-        if (wr) {
-          const totalTwistDeg = (elP.twist || 0) + (wrP.twist || 0);
-          wr.rotation.set(-(wrP.flex || 0) * D2R, xSign * totalTwistDeg * D2R, xSign * (wrP.deviate || 0) * D2R, 'YXZ');
-        }
-      };
-      applyArm('right', -1);
-      applyArm('left', 1);
+          const wr = j[`${side}Wrist`];
+          const wrP = pose[`${side}Wrist`] || {};
+          if (wr) {
+            const totalTwistDeg = (elP.twist || 0) + (wrP.twist || 0);
+            wr.rotation.set(-(wrP.flex || 0) * D2R, xSign * totalTwistDeg * D2R, xSign * (wrP.deviate || 0) * D2R, 'YXZ');
+          }
+        };
+        applyArm('right', -1);
+        applyArm('left', 1);
 
-      if (this.handRigs && typeof HandBuilder !== 'undefined' && typeof HandBuilder.applyHandPose === 'function') {
-        for (const [side, rig] of Object.entries(this.handRigs)) {
-          const effOpts = typeof HandBuilder.getSideHandOptions === 'function'
-            ? HandBuilder.getSideHandOptions(this.handOptions, side)
-            : this.handOptions;
-          HandBuilder.applyHandPose(rig, effOpts);
+        if (this.handRigs && typeof HandBuilder !== 'undefined' && typeof HandBuilder.applyHandPose === 'function') {
+          for (const [side, rig] of Object.entries(this.handRigs)) {
+            const effOpts = typeof HandBuilder.getSideHandOptions === 'function'
+              ? HandBuilder.getSideHandOptions(this.handOptions, side)
+              : this.handOptions;
+            HandBuilder.applyHandPose(rig, effOpts);
+          }
+        }
+
+        const applyLeg = (side, xSign) => {
+          const hip = j[`${side}Hip`];
+          const hipP = pose[`${side}Hip`];
+          if (hip && hipP) {
+            hip.rotation.set(-hipP.flex * D2R, xSign * hipP.twist * D2R, xSign * hipP.abduct * D2R, 'ZXY');
+          }
+          const knee = j[`${side}Knee`];
+          const kneeP = pose[`${side}Knee`];
+          if (knee && kneeP) {
+            knee.rotation.set(kneeP.flex * D2R, 0, 0, 'XYZ');
+          }
+          const ankle = j[`${side}Ankle`];
+          const ankleP = pose[`${side}Ankle`];
+          if (ankle && ankleP) {
+            ankle.rotation.set(-ankleP.flex * D2R, xSign * ankleP.twist * D2R, xSign * ankleP.roll * D2R, 'YXZ');
+          }
+        };
+        applyLeg('right', -1);
+        applyLeg('left', 1);
+
+        if (this.unifiedTorsoMesh && typeof TorsoBuilder !== 'undefined') {
+          TorsoBuilder.updateUnifiedTorsoPose(this.THREE, this);
+        }
+
+        this._snapToGround();
+        if (this.fbxExplorer && !this._isRetargetingFromFBX && this.fbxExplorer.isSyncingFromHuman?.()) {
+          this.fbxExplorer.syncFBXFromHuman();
+        }
+        if (this.gizmo && !this.gizmo.dragState) {
+          this.gizmo.refresh();
         }
       }
-
-      const applyLeg = (side, xSign) => {
-        const hip = j[`${side}Hip`];
-        const hipP = pose[`${side}Hip`];
-        if (hip && hipP) {
-          hip.rotation.set(-hipP.flex * D2R, xSign * hipP.twist * D2R, xSign * hipP.abduct * D2R, 'ZXY');
-        }
-        const knee = j[`${side}Knee`];
-        const kneeP = pose[`${side}Knee`];
-        if (knee && kneeP) {
-          knee.rotation.set(kneeP.flex * D2R, 0, 0, 'XYZ');
-        }
-        const ankle = j[`${side}Ankle`];
-        const ankleP = pose[`${side}Ankle`];
-        if (ankle && ankleP) {
-          ankle.rotation.set(-ankleP.flex * D2R, xSign * ankleP.twist * D2R, xSign * ankleP.roll * D2R, 'YXZ');
-        }
-      };
-      applyLeg('right', -1);
-      applyLeg('left', 1);
-
-      if (this.unifiedTorsoMesh && typeof TorsoBuilder !== 'undefined') {
-        TorsoBuilder.updateUnifiedTorsoPose(this.THREE, this);
-      }
-
-      this._snapToGround();
-      if (this.gizmo && !this.gizmo.dragState) {
-        this.gizmo.refresh();
-      }
-    }
   _snapToGround() {
-      if (!this.joints.pelvis) return;
-      if (!this.shapeOptions.groundSnap) {
-        this.joints.pelvis.position.set(0, this.proportions.thighLength + this.proportions.shinLength + this.proportions.footHeight, 0);
-        return;
+        if (!this.joints.pelvis || !this.rootGroup) return;
+        if (!this.shapeOptions.groundSnap) {
+          this.joints.pelvis.position.set(0, this.proportions.thighLength + this.proportions.shinLength + this.proportions.footHeight, 0);
+          return;
+        }
+
+        const THREE = this.THREE;
+        this.joints.pelvis.position.set(0, 0, 0);
+
+        // Compute ankle min.y purely in rootGroup-local space so tilted/rotated humans stay anchored at rootGroup.position
+        const savedPos = this.rootGroup.position.clone();
+        const savedQuat = this.rootGroup.quaternion.clone();
+        const savedScale = this.rootGroup.scale.clone();
+
+        this.rootGroup.position.set(0, 0, 0);
+        this.rootGroup.quaternion.identity();
+        this.rootGroup.scale.set(1, 1, 1);
+        this.rootGroup.updateMatrixWorld(true);
+
+        const box = new THREE.Box3();
+        if (this.joints.rightAnkle) box.expandByObject(this.joints.rightAnkle);
+        if (this.joints.leftAnkle) box.expandByObject(this.joints.leftAnkle);
+
+        if (!box.isEmpty()) {
+          this.joints.pelvis.position.y = -box.min.y;
+        }
+
+        this.rootGroup.position.copy(savedPos);
+        this.rootGroup.quaternion.copy(savedQuat);
+        this.rootGroup.scale.copy(savedScale);
+        this.rootGroup.updateMatrixWorld(true);
       }
-
-      const THREE = this.THREE;
-      this.joints.pelvis.position.set(0, 0, 0);
-      this.rootGroup.updateMatrixWorld(true);
-
-      const box = new THREE.Box3();
-      if (this.joints.rightAnkle) box.expandByObject(this.joints.rightAnkle);
-      if (this.joints.leftAnkle) box.expandByObject(this.joints.leftAnkle);
-
-      if (!box.isEmpty()) {
-        const invRoot = new THREE.Matrix4().copy(this.rootGroup.matrixWorld).invert();
-        box.applyMatrix4(invRoot);
-        this.joints.pelvis.position.y = -box.min.y;
-      }
-      this.rootGroup.updateMatrixWorld(true);
-    }
   setProportions(newProps = {}) {
       Object.assign(this.proportions, newProps);
       this._rebuildAndSync();
@@ -1020,26 +1047,26 @@ class Human {
         }
 
   _syncWireframeOverlays() {
-        const THREE = this.THREE;
-        if (!THREE || !this.wireCageMaterial) return;
-        const showCage = Boolean(this.shapeOptions.wireframeCage) && !this.shapeOptions.wireframe;
+          const THREE = this.THREE;
+          if (!THREE || !this.wireCageMaterial) return;
+          const showCage = !this._hideParametricBody && Boolean(this.shapeOptions.wireframeCage) && !this.shapeOptions.wireframe;
 
-        for (const mesh of this.segmentMeshes) {
-          let cage = mesh.children.find((c) => c.userData && c.userData.isWireCage);
-          if (showCage) {
-            if (!cage) {
-              cage = new THREE.Mesh(mesh.geometry, this.wireCageMaterial);
-              cage.userData.isWireCage = true;
-              cage.userData.isPickable = false;
-              cage.renderOrder = 2;
-              mesh.add(cage);
+          for (const mesh of this.segmentMeshes) {
+            let cage = mesh.children.find((c) => c.userData && c.userData.isWireCage);
+            if (showCage) {
+              if (!cage) {
+                cage = new THREE.Mesh(mesh.geometry, this.wireCageMaterial);
+                cage.userData.isWireCage = true;
+                cage.userData.isPickable = false;
+                cage.renderOrder = 2;
+                mesh.add(cage);
+              }
+              cage.visible = true;
+            } else if (cage) {
+              cage.visible = false;
             }
-            cage.visible = true;
-          } else if (cage) {
-            cage.visible = false;
           }
         }
-      }
   _rebuildAndSync() {
       this._buildSkeleton();
       this.applyPose();
@@ -1075,77 +1102,100 @@ class Human {
     }
 
   setCameraView(view = 'threeQuarter') {
-      if (!this.loader?.camera || !this.loader?.controls || !this.THREE) return;
-      const THREE = this.THREE;
-      const cam = this.loader.camera;
-      const ctrl = this.loader.controls;
+        if (!this.loader?.camera || !this.loader?.controls || !this.THREE) return;
+        const THREE = this.THREE;
+        const cam = this.loader.camera;
+        const ctrl = this.loader.controls;
 
-      this.rootGroup?.updateMatrixWorld(true);
-      const box = new THREE.Box3();
-      if (this.rootGroup) box.setFromObject(this.rootGroup);
-      const fullH = box.isEmpty() ? 1.70 : Math.max(0.5, box.max.y - box.min.y);
-      const midY = box.isEmpty() ? 0.92 : (box.min.y + box.max.y) * 0.52;
-      const fullDist = Math.max(1.85, fullH * 1.52);
+        this.rootGroup?.updateMatrixWorld(true);
+        const box = new THREE.Box3();
+        if (this.rootGroup) box.setFromObject(this.rootGroup);
+        const center = box.isEmpty() ? new THREE.Vector3(0, 0.92, 0) : box.getCenter(new THREE.Vector3());
+        const size = box.isEmpty() ? new THREE.Vector3(0.5, 1.7, 0.4) : box.getSize(new THREE.Vector3());
+        const span = Math.max(size.x, size.y, size.z, 0.45);
+        const fullDist = Math.max(0.85, span * 1.55);
+        const rootScale = this.rootGroup?.scale?.y || 1;
 
-      if (view === 'head' && this.joints.head) {
-        const hp = new THREE.Vector3();
-        this.joints.head.getWorldPosition(hp);
-        hp.y += this.proportions.headHeight * 0.44;
-        ctrl.target.copy(hp);
-        cam.position.set(hp.x + 0.22, hp.y + 0.05, hp.z + 0.60);
-        ctrl.update();
-        return;
-      }
+        const worldQuat = new THREE.Quaternion();
+        this.rootGroup?.getWorldQuaternion(worldQuat);
+        const localFront = new THREE.Vector3(0, 0, 1).applyQuaternion(worldQuat).normalize();
+        const localRight = new THREE.Vector3(1, 0, 0).applyQuaternion(worldQuat).normalize();
+        const localUp = new THREE.Vector3(0, 1, 0).applyQuaternion(worldQuat).normalize();
 
-      if (view === 'rightHand' && this.joints.rightWrist) {
-        const hp = new THREE.Vector3();
-        this.joints.rightWrist.getWorldPosition(hp);
-        hp.y -= this.proportions.handLength * 0.45;
-        ctrl.target.copy(hp);
-        cam.position.set(hp.x - 0.26, hp.y + 0.06, hp.z + 0.26);
-        ctrl.update();
-        return;
-      }
-
-      if ((view === 'hand' || view === 'hands' || view === 'leftHand') && this.joints.leftWrist) {
-        const hp = new THREE.Vector3();
-        this.joints.leftWrist.getWorldPosition(hp);
-        hp.y -= this.proportions.handLength * 0.45;
-        ctrl.target.copy(hp);
-        cam.position.set(hp.x + 0.26, hp.y + 0.06, hp.z + 0.26);
-        ctrl.update();
-        return;
-      }
-
-      if (view === 'feet') {
-        const fp = new THREE.Vector3(0, 0.08, 0.06);
-        if (this.joints.leftAnkle && this.joints.rightAnkle) {
-          const lp = new THREE.Vector3();
-          const rp = new THREE.Vector3();
-          this.joints.leftAnkle.getWorldPosition(lp);
-          this.joints.rightAnkle.getWorldPosition(rp);
-          fp.copy(lp).add(rp).multiplyScalar(0.5);
-          fp.y = Math.max(0.05, fp.y * 0.55);
-          fp.z += 0.06;
+        if (view === 'head' && this.joints.head) {
+          const hp = new THREE.Vector3();
+          this.joints.head.getWorldPosition(hp);
+          hp.addScaledVector(localUp, this.proportions.headHeight * 0.44 * rootScale);
+          ctrl.target.copy(hp);
+          cam.position.copy(hp)
+            .addScaledVector(localRight, 0.22 * rootScale)
+            .addScaledVector(localUp, 0.05 * rootScale)
+            .addScaledVector(localFront, 0.60 * rootScale);
+          ctrl.update();
+          return;
         }
-        ctrl.target.copy(fp);
-        cam.position.set(fp.x + 0.36, fp.y + 0.20, fp.z + 0.54);
-        ctrl.update();
-        return;
-      }
 
-      ctrl.target.set(0, midY, 0);
-      if (view === 'front') {
-        cam.position.set(0, midY + 0.08, fullDist);
-      } else if (view === 'side') {
-        cam.position.set(fullDist, midY + 0.08, 0);
-      } else if (view === 'back') {
-        cam.position.set(0, midY + 0.08, -fullDist);
-      } else {
-        cam.position.set(fullDist * 0.34, midY + 0.20, fullDist * 0.94);
+        if (view === 'rightHand' && this.joints.rightWrist) {
+          const hp = new THREE.Vector3();
+          this.joints.rightWrist.getWorldPosition(hp);
+          hp.addScaledVector(localUp, -this.proportions.handLength * 0.45 * rootScale);
+          ctrl.target.copy(hp);
+          cam.position.copy(hp)
+            .addScaledVector(localRight, -0.26 * rootScale)
+            .addScaledVector(localUp, 0.06 * rootScale)
+            .addScaledVector(localFront, 0.26 * rootScale);
+          ctrl.update();
+          return;
+        }
+
+        if ((view === 'hand' || view === 'hands' || view === 'leftHand') && this.joints.leftWrist) {
+          const hp = new THREE.Vector3();
+          this.joints.leftWrist.getWorldPosition(hp);
+          hp.addScaledVector(localUp, -this.proportions.handLength * 0.45 * rootScale);
+          ctrl.target.copy(hp);
+          cam.position.copy(hp)
+            .addScaledVector(localRight, 0.26 * rootScale)
+            .addScaledVector(localUp, 0.06 * rootScale)
+            .addScaledVector(localFront, 0.26 * rootScale);
+          ctrl.update();
+          return;
+        }
+
+        if (view === 'feet') {
+          const fp = center.clone();
+          if (this.joints.leftAnkle && this.joints.rightAnkle) {
+            const lp = new THREE.Vector3();
+            const rp = new THREE.Vector3();
+            this.joints.leftAnkle.getWorldPosition(lp);
+            this.joints.rightAnkle.getWorldPosition(rp);
+            fp.copy(lp).add(rp).multiplyScalar(0.5);
+            fp.addScaledVector(localUp, -0.04 * rootScale);
+            fp.addScaledVector(localFront, 0.06 * rootScale);
+          }
+          ctrl.target.copy(fp);
+          cam.position.copy(fp)
+            .addScaledVector(localRight, 0.36 * rootScale)
+            .addScaledVector(localUp, 0.20 * rootScale)
+            .addScaledVector(localFront, 0.54 * rootScale);
+          ctrl.update();
+          return;
+        }
+
+        ctrl.target.copy(center);
+        if (view === 'front') {
+          cam.position.copy(center).addScaledVector(localFront, fullDist).addScaledVector(localUp, span * 0.05);
+        } else if (view === 'side') {
+          cam.position.copy(center).addScaledVector(localRight, fullDist).addScaledVector(localUp, span * 0.05);
+        } else if (view === 'back') {
+          cam.position.copy(center).addScaledVector(localFront, -fullDist).addScaledVector(localUp, span * 0.05);
+        } else {
+          cam.position.copy(center)
+            .addScaledVector(localRight, fullDist * 0.34)
+            .addScaledVector(localUp, span * 0.12)
+            .addScaledVector(localFront, fullDist * 0.94);
+        }
+        ctrl.update();
       }
-      ctrl.update();
-    }
   setOrientation(xDeg = 0, yDeg = 0, zDeg = 0) {
       if (xDeg && typeof xDeg === 'object') {
         return this.setTransform({ orientation: xDeg });
@@ -1154,23 +1204,26 @@ class Human {
     }
 
   setTransform(cfg = {}) {
-      if (cfg.position) Object.assign(this.transformOptions.position, cfg.position);
-      if (cfg.orientation) Object.assign(this.transformOptions.orientation, cfg.orientation);
-      if (cfg.scale !== undefined) this.transformOptions.scale = cfg.scale;
+        if (cfg.position) Object.assign(this.transformOptions.position, cfg.position);
+        if (cfg.orientation) Object.assign(this.transformOptions.orientation, cfg.orientation);
+        if (cfg.scale !== undefined) this.transformOptions.scale = cfg.scale;
 
-      if (this.rootGroup) {
-        const D2R = Math.PI / 180;
-        const p = this.transformOptions.position;
-        const o = this.transformOptions.orientation;
-        const s = this.transformOptions.scale;
-        this.rootGroup.position.set(p.x || 0, p.y || 0, p.z || 0);
-        this.rootGroup.rotation.set((o.x || 0) * D2R, (o.y || 0) * D2R, (o.z || 0) * D2R, 'YXZ');
-        this.rootGroup.scale.setScalar(s || 1);
-        this.rootGroup.updateMatrixWorld(true);
+        if (this.rootGroup) {
+          const D2R = Math.PI / 180;
+          const p = this.transformOptions.position;
+          const o = this.transformOptions.orientation;
+          const s = this.transformOptions.scale;
+          this.rootGroup.position.set(p.x || 0, p.y || 0, p.z || 0);
+          this.rootGroup.rotation.set((o.x || 0) * D2R, (o.y || 0) * D2R, (o.z || 0) * D2R, 'YXZ');
+          this.rootGroup.scale.setScalar(s || 1);
+          this.rootGroup.updateMatrixWorld(true);
+        }
+        if (this.fbxExplorer && !this._isRetargetingFromFBX && this.fbxExplorer.isSyncingFromHuman?.()) {
+          this.fbxExplorer._applyPlacement?.();
+          this.fbxExplorer.syncFBXFromHuman?.();
+        }
+        return this.rootGroup;
       }
-      return this.rootGroup;
-    }
-
   exportConfig() {
       return {
         type: 'human-config',
@@ -1291,35 +1344,39 @@ class Human {
         }
 
   detachEditor() {
-          this._editorAttached = false;
-          this._hostYieldCheck = null;
-          if (this.accuDrawSlice) {
-            try { this.accuDrawSlice.destroy(); } catch (e) {}
-            this.accuDrawSlice = null;
-            this.accuDrawTool = 'orbit';
+            this._editorAttached = false;
+            this._hostYieldCheck = null;
+            if (this.accuDrawSlice) {
+              try { this.accuDrawSlice.destroy(); } catch (e) {}
+              this.accuDrawSlice = null;
+              this.accuDrawTool = 'orbit';
+            }
+            if (this.gizmo && typeof this.gizmo.destroy === 'function') {
+              this.gizmo.destroy();
+            }
+            this.gizmo = null;
+            if (this.inspector && typeof this.inspector.destroy === 'function') {
+              this.inspector.destroy();
+            }
+            this.inspector = null;
+            if (this.fbxExplorer && typeof this.fbxExplorer.destroy === 'function') {
+              this.fbxExplorer.destroy();
+            }
+            this.fbxExplorer = null;
+            if (this.torsoTweaker && typeof this.torsoTweaker.destroy === 'function') {
+              this.torsoTweaker.destroy();
+            }
+            this.torsoTweaker = null;
+            if (this.ui && typeof this.ui.destroy === 'function') {
+              this.ui.destroy();
+            } else if (this.dialog && typeof this.dialog.close === 'function') {
+              this.dialog.close();
+            }
+            this.ui = null;
+            this.dialog = null;
+            this.selectedJoint = null;
+            this._refreshSelectedVisuals();
           }
-          if (this.gizmo && typeof this.gizmo.destroy === 'function') {
-            this.gizmo.destroy();
-          }
-          this.gizmo = null;
-          if (this.inspector && typeof this.inspector.destroy === 'function') {
-            this.inspector.destroy();
-          }
-          this.inspector = null;
-          if (this.torsoTweaker && typeof this.torsoTweaker.destroy === 'function') {
-            this.torsoTweaker.destroy();
-          }
-          this.torsoTweaker = null;
-          if (this.ui && typeof this.ui.destroy === 'function') {
-            this.ui.destroy();
-          } else if (this.dialog && typeof this.dialog.close === 'function') {
-            this.dialog.close();
-          }
-          this.ui = null;
-          this.dialog = null;
-          this.selectedJoint = null;
-          this._refreshSelectedVisuals();
-        }
   destroy() {
         this.detachEditor();
         if (this._keydownHandler) {
@@ -1761,6 +1818,399 @@ class Human {
           }
         }
         normals.needsUpdate = true;
+      }
+    }
+
+  getSnapPoints() {
+        if (!this.THREE || !this.rootGroup) return [];
+        this.rootGroup.updateMatrixWorld(true);
+        const pts = [];
+        const v = new this.THREE.Vector3();
+
+        for (const [name, joint] of Object.entries(this.joints || {})) {
+          if (!joint) continue;
+          joint.getWorldPosition(v);
+          pts.push({ point: [v.x, v.y, v.z], label: name, kind: 'joint' });
+        }
+
+        if (this.joints.head) {
+          v.set(0, this.proportions.headHeight || 0.22, 0).applyMatrix4(this.joints.head.matrixWorld);
+          pts.push({ point: [v.x, v.y, v.z], label: 'headCrown', kind: 'landmark' });
+        }
+
+        for (const side of ['left', 'right']) {
+          const wr = this.joints[`${side}Wrist`];
+          if (wr) {
+            v.set(0, -(this.proportions.handLength || 0.17), 0).applyMatrix4(wr.matrixWorld);
+            pts.push({ point: [v.x, v.y, v.z], label: `${side}HandTip`, kind: 'landmark' });
+          }
+          const an = this.joints[`${side}Ankle`];
+          if (an) {
+            const fh = this.proportions.footHeight || 0.074;
+            const fl = this.proportions.footLength || 0.23;
+            v.set(0, -fh * 0.9, fl * 0.72).applyMatrix4(an.matrixWorld);
+            pts.push({ point: [v.x, v.y, v.z], label: `${side}Toe`, kind: 'landmark' });
+            v.set(0, -fh * 0.9, -fl * 0.24).applyMatrix4(an.matrixWorld);
+            pts.push({ point: [v.x, v.y, v.z], label: `${side}Heel`, kind: 'landmark' });
+          }
+        }
+
+        return pts;
+      }
+
+  openFBXExplorer(autoLoadDefault = true) {
+      if (typeof FBXExplorer === 'undefined' || !this.loader) return null;
+      if (!this.fbxExplorer) {
+        this.fbxExplorer = new FBXExplorer(this);
+      }
+      this.fbxExplorer.toggle(autoLoadDefault);
+      return this.fbxExplorer;
+    }
+
+  getPickableTargets() {
+      const out = [];
+      for (const sp of Object.values(this.jointSpheres || {})) {
+        if (sp && sp.visible) out.push(sp);
+      }
+      for (const sp of (this.fingerJointSpheres || [])) {
+        if (sp && sp.visible) out.push(sp);
+      }
+      for (const m of (this.segmentMeshes || [])) {
+        if (m && m.visible) out.push(m);
+      }
+      if (this.fbxExplorer && typeof this.fbxExplorer.getPickableMeshes === 'function') {
+        for (const fm of this.fbxExplorer.getPickableMeshes()) {
+          if (fm && fm.visible) out.push(fm);
+        }
+      }
+      return out;
+    }
+
+  getJointGizmoWorldPosition(jointName, outVec) {
+      const v = outVec || new this.THREE.Vector3();
+      if (
+        this._hideParametricBody &&
+        this.fbxExplorer &&
+        typeof this.fbxExplorer.getRobotJointWorldPosition === 'function'
+      ) {
+        if (this.fbxExplorer.getRobotJointWorldPosition(jointName, v)) {
+          return v;
+        }
+      }
+      const joint = this.joints[jointName];
+      if (joint) {
+        this.rootGroup?.updateMatrixWorld(true);
+        joint.getWorldPosition(v);
+      }
+      return v;
+    }
+
+  exportLLMPoseBrief() {
+      const THREE = this.THREE;
+      const round3 = (n) => Math.round((n || 0) * 1000) / 1000;
+      const round1 = (n) => Math.round((n || 0) * 10) / 10;
+
+      const cleanPose = {};
+      for (const [jKey, vals] of Object.entries(this.pose || {})) {
+        cleanPose[jKey] = {};
+        for (const [ak, av] of Object.entries(vals || {})) {
+          cleanPose[jKey][ak] = round1(av);
+        }
+      }
+
+      const landmarks = {};
+      for (const pt of this.getSnapPoints()) {
+        landmarks[pt.label] = pt.point.map(round3);
+      }
+
+      const sceneObjects = [];
+      const scene = this.loader?.scene || this.rootGroup?.parent;
+      if (scene && THREE) {
+        const box = new THREE.Box3();
+        for (const child of scene.children) {
+          if (!child.visible) continue;
+          if (child === this.rootGroup) continue;
+          if (child === this.fbxExplorer?.containerGroup) continue;
+          if (child === this.fbxExplorer?.skeletonHelper || child === this.fbxExplorer?.boneMarker) continue;
+          if (child === this.gizmo?.group || child === this.inspector?._highlightGroup) continue;
+          if (child.isLight || child.isCamera || child.userData?.isPickable === false) continue;
+
+          box.makeEmpty();
+          box.setFromObject(child);
+          if (box.isEmpty()) continue;
+          const size = box.getSize(new THREE.Vector3());
+          const center = box.getCenter(new THREE.Vector3());
+          sceneObjects.push({
+            name: child.name || child.type || 'object',
+            min: [round3(box.min.x), round3(box.min.y), round3(box.min.z)],
+            max: [round3(box.max.x), round3(box.max.y), round3(box.max.z)],
+            size: [round3(size.x), round3(size.y), round3(size.z)],
+            center: [round3(center.x), round3(center.y), round3(center.z)],
+          });
+        }
+      }
+
+      const ho = this.handOptions || {};
+      return {
+        type: 'human-pose-brief',
+        units: 'meters and degrees',
+        axesConvention: '+Y up, +Z front, +X character-left',
+        heightMeters: round3(1.72 * (this.transformOptions.scale || 1)),
+        transform: {
+          position: {
+            x: round3(this.transformOptions.position.x),
+            y: round3(this.transformOptions.position.y),
+            z: round3(this.transformOptions.position.z),
+          },
+          orientation: {
+            x: round1(this.transformOptions.orientation.x),
+            y: round1(this.transformOptions.orientation.y),
+            z: round1(this.transformOptions.orientation.z),
+          },
+          scale: round3(this.transformOptions.scale),
+        },
+        groundSnap: Boolean(this.shapeOptions.groundSnap),
+        pose: cleanPose,
+        handOptions: {
+          fingerCurl: round3(ho.fingerCurl),
+          fingerSpread: round3(ho.fingerSpread),
+          thumbCurl: round3(ho.thumbCurl),
+          thumbSpread: round3(ho.thumbSpread),
+          thumbOpposition: round3(ho.thumbOpposition),
+          fingerCurls: ho.fingerCurls,
+          ...(ho.left ? { left: ho.left } : {}),
+          ...(ho.right ? { right: ho.right } : {}),
+        },
+        landmarksWorldMeters: landmarks,
+        sceneObjects,
+      };
+    }
+
+  exportLLMPoseSpecText() {
+      const lines = [
+        '=== HUMAN POSE ANGLE SPECIFICATION (degrees, Euler local to parent) ===',
+        'Axes: +Y = Up, +Z = Character Front, +X = Character Left.',
+        'JSON shape: { "heightMeters": 1.72, "groundSnap": true, "transform": { "position": {x,y,z}, "orientation": {x,y,z} }, "pose": { ... } }',
+        '',
+        'JOINT SIGN CONVENTIONS & RANGES:',
+        '- pelvis (root): x [-45..45] (+ lean forward, - lean back), y [-180..180] (+ turn left), z [-30..30] (+ drop left hip)',
+        '- lumbar, thorax: x (+ flex forward, - arch back), y (+ twist left), z (+ bend right)',
+        '- neck, head: x (+ nod down, - look up), y (+ turn left), z (+ tilt)',
+        '- leftShoulder / rightShoulder: flex [-60..175] (+ raise arm forward, - swing back), abduct [-25..165] (+ raise arm out sideways), twist [-90..90] (+ external/internal roll)',
+        '- leftElbow / rightElbow: flex [0..145] (0=straight, + bend forearm forward), twist [-90..90] (forearm pronation/supination)',
+        '- leftWrist / rightWrist: flex [-75..75], twist [-105..105], deviate [-35..35]',
+        '- leftHip / rightHip: flex [-35..125] (+ lift thigh forward/sitting, - extend leg back), abduct [-25..75] (+ spread leg out), twist [-55..55] (+ turn knee/toe out)',
+        '- leftKnee / rightKnee: flex [0..145] (0=straight, + bend shin backward)',
+        '- leftAnkle / rightAnkle: flex [-45..55] (+ toes up dorsiflex, - point toes down), roll [-25..25], twist [-35..35]',
+        '',
+        'REFERENCE PRESET ANGLES SHOWN IN POSE CHART:',
+      ];
+      for (const key of ['neutral', 'contrapposto', 'sit', 'stride', 'apose', 'crouch']) {
+        const pr = HumanPresets.POSE_PRESETS[key];
+        if (!pr) continue;
+        lines.push(`\n[${key}] (${pr.name}):`);
+        lines.push(JSON.stringify(pr.joints));
+      }
+      return lines.join('\n');
+    }
+
+  async capturePoseChart() {
+      const THREE = this.THREE;
+      const loader = this.loader;
+      if (!THREE || !loader?.renderer || !loader?.scene || !loader?.camera) return null;
+
+      const savedPose = HumanPresets.clonePose(this.pose);
+      const savedPos = { ...this.transformOptions.position };
+      const savedOrient = { ...this.transformOptions.orientation };
+      const savedScale = this.transformOptions.scale;
+      const savedGizmoVis = this.gizmo?.group?.visible;
+
+      if (this.gizmo?.group) this.gizmo.group.visible = false;
+
+      const tileW = 460;
+      const tileH = 480;
+      const cols = 3;
+      const rows = 2;
+      const pad = 10;
+      const footerH = 112;
+
+      const out = document.createElement('canvas');
+      out.width = cols * tileW + (cols + 1) * pad;
+      out.height = rows * tileH + (rows + 1) * pad + footerH;
+      const ctx = out.getContext('2d');
+      ctx.fillStyle = '#0c1017';
+      ctx.fillRect(0, 0, out.width, out.height);
+
+      const dom = loader.renderer.domElement;
+      const domW = dom.clientWidth || 1024;
+      const domH = dom.clientHeight || 768;
+      const aspect = domW / Math.max(1, domH);
+      const cropS = Math.min(domW, domH);
+      const rawS = Math.min(dom.width, dom.height);
+      const rawSx = (dom.width - rawS) * 0.5;
+      const rawSy = (dom.height - rawS) * 0.5;
+
+      const keys = ['neutral', 'contrapposto', 'sit', 'stride', 'apose', 'crouch'];
+      const fov = 34;
+      const tempCam = new THREE.PerspectiveCamera(fov, aspect, 0.05, 100);
+      const box = new THREE.Box3();
+      const viewDir = new THREE.Vector3(0.50, 0.18, 0.85).normalize();
+
+      try {
+        this.setTransform({ position: { x: 0, y: 0, z: 0 }, orientation: { x: 0, y: 0, z: 0 } });
+
+        for (let i = 0; i < keys.length; i++) {
+          const key = keys[i];
+          const preset = HumanPresets.POSE_PRESETS[key];
+          if (!preset) continue;
+
+          this.pose = HumanPresets.clonePose(preset.joints);
+          this.applyPose();
+
+          box.makeEmpty();
+          if (this._hideParametricBody && this.fbxExplorer?.containerGroup?.visible) {
+            this.fbxExplorer.containerGroup.updateMatrixWorld(true);
+            box.setFromObject(this.fbxExplorer.containerGroup);
+          } else if (this.rootGroup) {
+            this.rootGroup.updateMatrixWorld(true);
+            box.setFromObject(this.rootGroup);
+          }
+          const center = box.isEmpty() ? new THREE.Vector3(0, 0.85, 0) : box.getCenter(new THREE.Vector3());
+          const size = box.isEmpty() ? new THREE.Vector3(0.6, 1.7, 0.5) : box.getSize(new THREE.Vector3());
+          const span = Math.max(size.x, size.y, size.z, 0.5);
+          const dist = (span * 0.5) / (Math.tan((fov * Math.PI) / 360) * 0.72);
+
+          tempCam.position.copy(center).addScaledVector(viewDir, dist);
+          tempCam.lookAt(center);
+          tempCam.updateMatrixWorld(true);
+
+          const col = i % cols;
+          const row = Math.floor(i / cols);
+          const dx = pad + col * (tileW + pad);
+          const dy = pad + row * (tileH + pad);
+
+          ctx.fillStyle = '#151b26';
+          ctx.fillRect(dx, dy, tileW, tileH);
+
+          loader.renderer.render(loader.scene, tempCam);
+          ctx.drawImage(dom, rawSx, rawSy, rawS, rawS, dx, dy, tileW, tileW);
+
+          ctx.strokeStyle = 'rgba(88, 166, 255, 0.25)';
+          ctx.strokeRect(dx, dy, tileW, tileH);
+
+          ctx.fillStyle = 'rgba(13, 17, 23, 0.86)';
+          ctx.fillRect(dx + 8, dy + 8, 185, 24);
+          ctx.fillStyle = '#79c0ff';
+          ctx.font = 'bold 13px ui-monospace, monospace';
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(`${key.toUpperCase()} (${preset.name})`, dx + 14, dy + 20);
+
+          const j = preset.joints;
+          const cap1 = `pelvis(${j.pelvis.x},${j.pelvis.y},${j.pelvis.z}) lum(${j.lumbar.x}) lSh(${j.leftShoulder.flex},${j.leftShoulder.abduct}) lEl(${j.leftElbow.flex})`;
+          const cap2 = `lHip(${j.leftHip.flex},${j.leftHip.abduct}) lKn(${j.leftKnee.flex}) rHip(${j.rightHip.flex},${j.rightHip.abduct}) rKn(${j.rightKnee.flex})`;
+          ctx.fillStyle = '#0f141d';
+          ctx.fillRect(dx, dy + tileW - 14, tileW, tileH - tileW + 14);
+          ctx.fillStyle = '#d5dde7';
+          ctx.font = '10.5px ui-monospace, monospace';
+          ctx.fillText(cap1, dx + 8, dy + tileW - 2);
+          ctx.fillText(cap2, dx + 8, dy + tileW + 14);
+        }
+
+        const fy = rows * tileH + (rows + 1) * pad;
+        ctx.fillStyle = '#131923';
+        ctx.fillRect(pad, fy, out.width - pad * 2, footerH - pad);
+        ctx.strokeStyle = 'rgba(88,166,255,0.35)';
+        ctx.strokeRect(pad, fy, out.width - pad * 2, footerH - pad);
+        ctx.fillStyle = '#79c0ff';
+        ctx.font = 'bold 13px ui-monospace, monospace';
+        ctx.fillText('HUMAN POSE CALIBRATION CHART (+Y Up, +Z Front, +X Char-Left, Angles in Degrees)', pad + 12, fy + 20);
+        ctx.fillStyle = '#cbd5e1';
+        ctx.font = '11.5px ui-monospace, monospace';
+        ctx.fillText('pelvis/lumbar/thorax/neck/head: {x: +fwd, y: +turnL, z: +tilt}  |  shoulder/hip: {flex: +fwd/up, abduct: +out, twist: +roll}', pad + 12, fy + 44);
+        ctx.fillText('elbow: {flex: 0..145 +fwd, twist}  |  knee: {flex: 0..145 +back}  |  ankle: {flex: +toesUp/-down, roll, twist}', pad + 12, fy + 66);
+        ctx.fillStyle = '#ffe57f';
+        ctx.fillText('Paste this chart + Pose Spec / LLM Brief JSON to ask an LLM for modified poses (e.g. "sit on couch with legs crossed").', pad + 12, fy + 88);
+      } finally {
+        this.pose = savedPose;
+        this.setTransform({ position: savedPos, orientation: savedOrient, scale: savedScale });
+        this.applyPose();
+        if (this.gizmo?.group && savedGizmoVis !== undefined) this.gizmo.group.visible = savedGizmoVis;
+        loader.renderer.render(loader.scene, loader.camera);
+      }
+
+      let copied = false;
+      try {
+        const blob = await new Promise((resolve) => out.toBlob(resolve, 'image/png'));
+        if (blob && navigator.clipboard && typeof window.ClipboardItem !== 'undefined') {
+          await navigator.clipboard.write([new window.ClipboardItem({ 'image/png': blob })]);
+          copied = true;
+        }
+      } catch (_) {}
+
+      return {
+        canvas: out,
+        dataUrl: out.toDataURL('image/png'),
+        copied,
+        specText: this.exportLLMPoseSpecText(),
+      };
+    }
+
+  async setFigureModel(figureKey = 'sculpted') {
+      this.figureModel = figureKey;
+      if (figureKey === 'sculpted' && !this.fbxExplorer) {
+        this._hideParametricBody = false;
+        this._refreshSelectedVisuals();
+        this.ui?.syncFigureBar?.();
+        return true;
+      }
+      if (!this.fbxExplorer && typeof FBXExplorer !== 'undefined') {
+        this.fbxExplorer = new FBXExplorer(this);
+      }
+      if (this.fbxExplorer) {
+        return await this.fbxExplorer.switchFigure(figureKey);
+      }
+      return false;
+    }
+  async toggleFigureDance(forceState = null) {
+      if (!this.fbxExplorer && typeof FBXExplorer !== 'undefined') {
+        this.fbxExplorer = new FBXExplorer(this);
+      }
+      if (!this.fbxExplorer) return false;
+      const isPlayingAnim = this.fbxExplorer.controlMode === 'dance';
+      const want = forceState !== null ? Boolean(forceState) : !isPlayingAnim;
+      await this.fbxExplorer.setDanceActive(want);
+      return want;
+    }
+
+  beginTouchPoseGesture() {
+      this._touchPreSnap = this.history?.captureSnapshot() || null;
+    }
+
+  applyJointAxesStream(jointName, packet = {}) {
+      const meta = HumanPresets.JOINT_LIMITS[jointName];
+      const current = this.pose[jointName];
+      if (!meta || !current) return false;
+
+      for (const axis of meta.axes) {
+        let nextVal = current[axis.key] || 0;
+        if (packet.valuesDeg && packet.valuesDeg[axis.key] !== undefined) {
+          nextVal = packet.valuesDeg[axis.key];
+        } else if (packet.deltaDeg && packet.deltaDeg[axis.key] !== undefined) {
+          nextVal += packet.deltaDeg[axis.key];
+        }
+        current[axis.key] = Math.max(axis.min, Math.min(axis.max, nextVal));
+      }
+
+      this.applyPose();
+      this.ui?.syncValues?.();
+      return true;
+    }
+
+  endTouchPoseGesture() {
+      if (this._touchPreSnap) {
+        this.history?.pushSnapshot(this._touchPreSnap);
+        this._touchPreSnap = null;
       }
     }
 }

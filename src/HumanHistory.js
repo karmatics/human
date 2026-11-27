@@ -72,29 +72,38 @@ class HumanHistory {
         shapeOptions: h.shapeOptions,
       });
     }
+
   applyPoseSnapshot(jsonOrObj) {
-    if (!jsonOrObj) return false;
-    try {
-      const data = typeof jsonOrObj === 'string' ? JSON.parse(jsonOrObj) : jsonOrObj;
-      const poseData = data.pose || (!data.proportions && !data.type ? data : null);
-      if (!poseData) return false;
+      if (!jsonOrObj) return false;
+      try {
+        const data = typeof jsonOrObj === 'string' ? JSON.parse(jsonOrObj) : jsonOrObj;
+        const poseData = data.pose || (!data.proportions && !data.type ? data : null);
+        if (!poseData) return false;
 
-      const h = this.human;
-      this._restoring = true;
-      h.pose = HumanPresets.clonePose(poseData);
-      if (data.groundSnap !== undefined) {
-        h.shapeOptions.groundSnap = Boolean(data.groundSnap);
+        const h = this.human;
+        this._restoring = true;
+        h.pose = HumanPresets.clonePose(poseData);
+        if (data.groundSnap !== undefined) {
+          h.shapeOptions.groundSnap = Boolean(data.groundSnap);
+        }
+        if (data.heightMeters !== undefined) {
+          h.setTransform({ scale: Math.max(0.2, Number(data.heightMeters) / 1.72) });
+        }
+        if (data.transform) {
+          h.setTransform(data.transform);
+        }
+        if (data.handOptions) {
+          h.setHandOptions(data.handOptions);
+        }
+        h.applyPose();
+        h.ui?.syncValues();
+        return true;
+      } catch (_) {
+        return false;
+      } finally {
+        this._restoring = false;
       }
-      h.applyPose();
-      h.ui?.syncValues();
-      return true;
-    } catch (_) {
-      return false;
-    } finally {
-      this._restoring = false;
     }
-  }
-
   applyShapeSnapshot(jsonOrObj) {
       if (!jsonOrObj) return false;
       try {

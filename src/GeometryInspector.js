@@ -66,31 +66,41 @@ class GeometryInspector {
     return s;
   }
 
-  static _el(tag, attrs = {}, ...children) {
-    const el = tag.startsWith('svg:')
-      ? document.createElementNS('http://www.w3.org/2000/svg', tag.slice(4))
-      : document.createElement(tag);
-    for (const [k, v] of Object.entries(attrs)) {
-      if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
-      else if (k === 'className' || k === 'class') el.setAttribute('class', v);
-      else if (k === 'textContent') el.textContent = v;
-      else if (k === 'innerHTML') el.innerHTML = v;
-      else if (k.startsWith('on') && typeof v === 'function') {
-        el.addEventListener(k.slice(2).toLowerCase(), v);
-      } else if (typeof v === 'boolean') {
-        if (v) el.setAttribute(k, '');
-        else el.removeAttribute(k);
-      } else if (v !== undefined && v !== null) {
-        el.setAttribute(k, String(v));
+  static _el(tag, attrsOrChild, ...children) {
+      const el = tag.startsWith('svg:')
+        ? document.createElementNS('http://www.w3.org/2000/svg', tag.slice(4))
+        : document.createElement(tag);
+      let allChildren = children;
+      if (
+        attrsOrChild !== undefined &&
+        attrsOrChild !== null &&
+        typeof attrsOrChild === 'object' &&
+        !(attrsOrChild instanceof Node) &&
+        !Array.isArray(attrsOrChild)
+      ) {
+        for (const [k, v] of Object.entries(attrsOrChild)) {
+          if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
+          else if (k === 'className' || k === 'class') el.setAttribute('class', v);
+          else if (k === 'textContent') el.textContent = v;
+          else if (k === 'innerHTML') el.innerHTML = v;
+          else if (k.startsWith('on') && typeof v === 'function') {
+            el.addEventListener(k.slice(2).toLowerCase(), v);
+          } else if (typeof v === 'boolean') {
+            if (v) el.setAttribute(k, '');
+            else el.removeAttribute(k);
+          } else if (v !== undefined && v !== null) {
+            el.setAttribute(k, String(v));
+          }
+        }
+      } else if (attrsOrChild !== undefined && attrsOrChild !== null) {
+        allChildren = [attrsOrChild, ...children];
       }
+      allChildren.flat().forEach((c) => {
+        if (typeof c === 'string' || typeof c === 'number') el.appendChild(document.createTextNode(String(c)));
+        else if (c instanceof Node) el.appendChild(c);
+      });
+      return el;
     }
-    children.flat().forEach((c) => {
-      if (typeof c === 'string') el.appendChild(document.createTextNode(c));
-      else if (c instanceof Node) el.appendChild(c);
-    });
-    return el;
-  }
-
   _syncRefsFromLoader() {
     if (!this.loader) return;
     if (!this.THREE) this.THREE = this.loader.THREE;

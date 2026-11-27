@@ -19,7 +19,9 @@
     "src/FootBuilder.js",
     "src/RotationGizmo.js",
     "src/HumanHistory.js",
+    "src/FBXExplorer.js",
     "src/HumanUI.js",
+    "src/RigAdapter.js",
     "src/Human.js"
   ],
   "slices": {
@@ -31,9 +33,10 @@
         "src/TorsoBuilder.js",
         "src/HandBuilder.js",
         "src/FootBuilder.js",
+        "src/RigAdapter.js",
         "src/Human.js"
       ],
-      "description": "Lightweight parametric 3D Human mesh builder & posing API (zero editor UI)"
+      "description": "Lightweight parametric 3D Human mesh builder, posing API & RigAdapter/MultiTouch hooks (zero editor UI)"
     },
     "editor": {
       "dependsOn": ["viewer"],
@@ -42,9 +45,10 @@
         "src/RotationGizmo.js",
         "src/HumanHistory.js",
         "src/TorsoTweaker.js",
+        "src/FBXExplorer.js",
         "src/HumanUI.js"
       ],
-      "description": "Interactive 3D rotation gizmo, sculpting UI, history & GeometryInspector"
+      "description": "Interactive 3D rotation gizmo, sculpting UI, FBX/GLB Explorer, history & GeometryInspector"
     }
   },
   "library": [
@@ -65,6 +69,7 @@
       "human/src/TorsoBuilder.js",
       "human/src/HandBuilder.js",
       "human/src/FootBuilder.js",
+      "human/src/RigAdapter.js",
       "human/src/Human.js"
     ],
     "editor-ui": [
@@ -73,6 +78,7 @@
       "human/src/RotationGizmo.js",
       "human/src/HumanHistory.js",
       "human/src/TorsoTweaker.js",
+      "human/src/FBXExplorer.js",
       "human/src/HumanUI.js"
     ]
   },
