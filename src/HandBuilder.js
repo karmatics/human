@@ -293,177 +293,184 @@ class HandBuilder {
     }
 
   static _buildFullHand(THREE, human, xSign = 1, handOpts = null) {
-      const p = human.proportions;
-      const L = Math.max(0.08, p.handLength || 0.17);
-      const side = xSign < 0 ? 'right' : 'left';
-      const o = handOpts || HandBuilder.getSideHandOptions(human.handOptions, side);
-      const sidePrefix = xSign < 0 ? 'rightHand' : 'leftHand';
-      const mirrorX = xSign < 0;
+        const p = human.proportions;
+        const L = Math.max(0.08, p.handLength || 0.17);
+        const side = xSign < 0 ? 'right' : 'left';
+        const o = handOpts || HandBuilder.getSideHandOptions(human.handOptions, side);
+        const sidePrefix = xSign < 0 ? 'rightHand' : 'leftHand';
+        const mirrorX = xSign < 0;
 
-      const handGroup = new THREE.Group();
-      handGroup.name = `${sidePrefix}_full`;
+        const handGroup = new THREE.Group();
+        handGroup.name = `${sidePrefix}_full`;
 
-      const palmGeo = HandBuilder._buildFullPalmGeometry(THREE, human, xSign, o);
-      const palmMesh = new THREE.Mesh(palmGeo, human.limbMaterial);
-      palmMesh.castShadow = true;
-      palmMesh.receiveShadow = true;
-      palmMesh.name = `${sidePrefix}_palm`;
-      handGroup.add(palmMesh);
+        const palmGeo = HandBuilder._buildFullPalmGeometry(THREE, human, xSign, o);
+        const palmMesh = new THREE.Mesh(palmGeo, human.limbMaterial);
+        palmMesh.castShadow = true;
+        palmMesh.receiveShadow = true;
+        palmMesh.name = `${sidePrefix}_palm`;
+        palmMesh.userData.handSide = side;
+        palmMesh.userData.fingerKey = 'palm';
+        handGroup.add(palmMesh);
 
-      const jointScale = human.shapeOptions?.jointScale !== undefined ? human.shapeOptions.jointScale : 0.86;
-      const showJointSpheres = human.shapeOptions?.showJointSpheres !== false;
-      const makeJointSphere = (radius, label) => {
-        const sGeo = new THREE.SphereGeometry(Math.max(0.0025, radius * 0.78 * jointScale), 12, 10);
-        const sphere = new THREE.Mesh(sGeo, human.jointMaterial || human.limbMaterial);
-        sphere.castShadow = true;
-        sphere.receiveShadow = true;
-        sphere.visible = showJointSpheres;
-        sphere.name = `${sidePrefix}_${label}_joint`;
-        sphere.userData.isFingerJointSphere = true;
-        return sphere;
-      };
-
-      const makeSegmentMesh = (len, r0, r1, isDistal, name, isThumb = false) => {
-        const geo = HandBuilder._buildPhalanxGeometry(THREE, {
-          length: len,
-          rBase: r0,
-          rTip: r1,
-          isDistal,
-          isThumb,
-          mirrorX,
-          squareness: human.shapeOptions?.squareness || 0,
-        });
-        const mesh = new THREE.Mesh(geo, human.limbMaterial);
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        mesh.name = `${sidePrefix}_${name}`;
-        return mesh;
-      };
-
-      const pw = o.palmWidth;
-      const fl = o.fingerLength;
-      const ft = o.fingerThickness;
-      const slope = o.pinkySlope;
-
-      const fingerSpecs = [
-        {
-          key: 'index',
-          mcp: { x: xSign * (0.002 * L), y: -0.495 * L, z: 0.162 * L * pw },
-          lengths: [0.210 * L * fl, 0.132 * L * fl, 0.108 * L * fl],
-          radii: [0.044 * L * ft, 0.036 * L * ft, 0.030 * L * ft, 0.022 * L * ft],
-          baseSplayDeg: 5.5,
-          convDeg: -2.0,
-        },
-        {
-          key: 'middle',
-          mcp: { x: xSign * (0.006 * L), y: -0.512 * L, z: 0.055 * L * pw },
-          lengths: [0.228 * L * fl, 0.144 * L * fl, 0.118 * L * fl],
-          radii: [0.046 * L * ft, 0.038 * L * ft, 0.031 * L * ft, 0.023 * L * ft],
-          baseSplayDeg: 0.5,
-          convDeg: 0.0,
-        },
-        {
-          key: 'ring',
-          mcp: { x: xSign * (0.002 * L), y: -0.492 * L, z: -0.052 * L * pw },
-          lengths: [0.214 * L * fl, 0.135 * L * fl, 0.111 * L * fl],
-          radii: [0.043 * L * ft, 0.035 * L * ft, 0.029 * L * ft, 0.021 * L * ft],
-          baseSplayDeg: -4.0,
-          convDeg: 3.0,
-        },
-        {
-          key: 'pinky',
-          mcp: { x: xSign * (-0.008 * L), y: -(0.478 - 0.055 * slope) * L, z: -0.156 * L * pw },
-          lengths: [0.168 * L * fl, 0.105 * L * fl, 0.087 * L * fl],
-          radii: [0.036 * L * ft, 0.029 * L * ft, 0.024 * L * ft, 0.018 * L * ft],
-          baseSplayDeg: -9.5,
-          convDeg: 7.0,
-        },
-      ];
-
-      const fingerRigs = {};
-      for (const spec of fingerSpecs) {
-        const [l1, l2, l3] = spec.lengths;
-        const [r0, r1, r2, r3] = spec.radii;
-
-        const mcpPivot = new THREE.Group();
-        mcpPivot.name = `${sidePrefix}_${spec.key}_mcp`;
-        mcpPivot.position.set(spec.mcp.x, spec.mcp.y, spec.mcp.z);
-        mcpPivot.add(makeJointSphere(r0, `${spec.key}_mcp`));
-        mcpPivot.add(makeSegmentMesh(l1, r0, r1, false, `${spec.key}_1`));
-        handGroup.add(mcpPivot);
-
-        const pipPivot = new THREE.Group();
-        pipPivot.name = `${sidePrefix}_${spec.key}_pip`;
-        pipPivot.position.set(0, -l1, 0);
-        pipPivot.add(makeJointSphere(r1, `${spec.key}_pip`));
-        pipPivot.add(makeSegmentMesh(l2, r1, r2, false, `${spec.key}_2`));
-        mcpPivot.add(pipPivot);
-
-        const dipPivot = new THREE.Group();
-        dipPivot.name = `${sidePrefix}_${spec.key}_dip`;
-        dipPivot.position.set(0, -l2, 0);
-        dipPivot.add(makeJointSphere(r2, `${spec.key}_dip`));
-        dipPivot.add(makeSegmentMesh(l3, r2, r3, true, `${spec.key}_3`));
-        pipPivot.add(dipPivot);
-
-        fingerRigs[spec.key] = {
-          spec,
-          proximal: mcpPivot,
-          middle: pipPivot,
-          distal: dipPivot,
+        const jointScale = human.shapeOptions?.jointScale !== undefined ? human.shapeOptions.jointScale : 0.86;
+        const showJointSpheres = human.shapeOptions?.showJointSpheres !== false;
+        const makeJointSphere = (radius, label, fingerKey) => {
+          const sGeo = new THREE.SphereGeometry(Math.max(0.0025, radius * 0.78 * jointScale), 12, 10);
+          const sphere = new THREE.Mesh(sGeo, human.jointMaterial || human.limbMaterial);
+          sphere.castShadow = true;
+          sphere.receiveShadow = true;
+          sphere.visible = showJointSpheres;
+          sphere.name = `${sidePrefix}_${label}_joint`;
+          sphere.userData.isFingerJointSphere = true;
+          sphere.userData.handSide = side;
+          sphere.userData.fingerKey = fingerKey;
+          return sphere;
         };
+
+        const makeSegmentMesh = (len, r0, r1, isDistal, name, fingerKey, isThumb = false) => {
+          const geo = HandBuilder._buildPhalanxGeometry(THREE, {
+            length: len,
+            rBase: r0,
+            rTip: r1,
+            isDistal,
+            isThumb,
+            mirrorX,
+            squareness: human.shapeOptions?.squareness || 0,
+          });
+          const mesh = new THREE.Mesh(geo, human.limbMaterial);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          mesh.name = `${sidePrefix}_${name}`;
+          mesh.userData.handSide = side;
+          mesh.userData.fingerKey = fingerKey;
+          return mesh;
+        };
+
+        const pw = o.palmWidth;
+        const fl = o.fingerLength;
+        const ft = o.fingerThickness;
+        const slope = o.pinkySlope;
+
+        const fingerSpecs = [
+          {
+            key: 'index',
+            mcp: { x: xSign * (0.002 * L), y: -0.495 * L, z: 0.162 * L * pw },
+            lengths: [0.210 * L * fl, 0.132 * L * fl, 0.108 * L * fl],
+            radii: [0.044 * L * ft, 0.036 * L * ft, 0.030 * L * ft, 0.022 * L * ft],
+            baseSplayDeg: 5.5,
+            convDeg: -2.0,
+          },
+          {
+            key: 'middle',
+            mcp: { x: xSign * (0.006 * L), y: -0.512 * L, z: 0.055 * L * pw },
+            lengths: [0.228 * L * fl, 0.144 * L * fl, 0.118 * L * fl],
+            radii: [0.046 * L * ft, 0.038 * L * ft, 0.031 * L * ft, 0.023 * L * ft],
+            baseSplayDeg: 0.5,
+            convDeg: 0.0,
+          },
+          {
+            key: 'ring',
+            mcp: { x: xSign * (0.002 * L), y: -0.492 * L, z: -0.052 * L * pw },
+            lengths: [0.214 * L * fl, 0.135 * L * fl, 0.111 * L * fl],
+            radii: [0.043 * L * ft, 0.035 * L * ft, 0.029 * L * ft, 0.021 * L * ft],
+            baseSplayDeg: -4.0,
+            convDeg: 3.0,
+          },
+          {
+            key: 'pinky',
+            mcp: { x: xSign * (-0.008 * L), y: -(0.478 - 0.055 * slope) * L, z: -0.156 * L * pw },
+            lengths: [0.168 * L * fl, 0.105 * L * fl, 0.087 * L * fl],
+            radii: [0.036 * L * ft, 0.029 * L * ft, 0.024 * L * ft, 0.018 * L * ft],
+            baseSplayDeg: -9.5,
+            convDeg: 7.0,
+          },
+        ];
+
+        const fingerRigs = {};
+        for (const spec of fingerSpecs) {
+          const [l1, l2, l3] = spec.lengths;
+          const [r0, r1, r2, r3] = spec.radii;
+
+          const mcpPivot = new THREE.Group();
+          mcpPivot.name = `${sidePrefix}_${spec.key}_mcp`;
+          mcpPivot.position.set(spec.mcp.x, spec.mcp.y, spec.mcp.z);
+          mcpPivot.add(makeJointSphere(r0, `${spec.key}_mcp`, spec.key));
+          mcpPivot.add(makeSegmentMesh(l1, r0, r1, false, `${spec.key}_1`, spec.key));
+          handGroup.add(mcpPivot);
+
+          const pipPivot = new THREE.Group();
+          pipPivot.name = `${sidePrefix}_${spec.key}_pip`;
+          pipPivot.position.set(0, -l1, 0);
+          pipPivot.add(makeJointSphere(r1, `${spec.key}_pip`, spec.key));
+          pipPivot.add(makeSegmentMesh(l2, r1, r2, false, `${spec.key}_2`, spec.key));
+          mcpPivot.add(pipPivot);
+
+          const dipPivot = new THREE.Group();
+          dipPivot.name = `${sidePrefix}_${spec.key}_dip`;
+          dipPivot.position.set(0, -l2, 0);
+          dipPivot.add(makeJointSphere(r2, `${spec.key}_dip`, spec.key));
+          dipPivot.add(makeSegmentMesh(l3, r2, r3, true, `${spec.key}_3`, spec.key));
+          pipPivot.add(dipPivot);
+
+          fingerRigs[spec.key] = {
+            spec,
+            proximal: mcpPivot,
+            middle: pipPivot,
+            distal: dipPivot,
+            tipOffsetY: -l3,
+          };
+        }
+
+        const thumbScale = 0.65 + 0.68 * o.thumbLength;
+        const tl1 = 0.235 * L * thumbScale;
+        const tl2 = 0.175 * L * thumbScale;
+        const tl3 = 0.145 * L * thumbScale;
+        const tr0 = 0.068 * L * ft;
+        const tr1 = 0.049 * L * ft;
+        const tr2 = 0.040 * L * ft;
+        const tr3 = 0.029 * L * ft;
+
+        const cmcPivot = new THREE.Group();
+        cmcPivot.name = `${sidePrefix}_thumb_cmc`;
+        cmcPivot.position.set(
+          xSign * (-0.022 * L * o.palmThickness),
+          -0.125 * L,
+          0.118 * L * pw
+        );
+        cmcPivot.add(makeJointSphere(tr0 * 0.85, 'thumb_cmc', 'thumb'));
+        cmcPivot.add(makeSegmentMesh(tl1, tr0, tr1, false, 'thumb_1', 'thumb', true));
+        handGroup.add(cmcPivot);
+
+        const thumbMcpPivot = new THREE.Group();
+        thumbMcpPivot.name = `${sidePrefix}_thumb_mcp`;
+        thumbMcpPivot.position.set(0, -tl1, 0);
+        thumbMcpPivot.add(makeJointSphere(tr1, 'thumb_mcp', 'thumb'));
+        thumbMcpPivot.add(makeSegmentMesh(tl2, tr1, tr2, false, 'thumb_2', 'thumb', true));
+        cmcPivot.add(thumbMcpPivot);
+
+        const thumbIpPivot = new THREE.Group();
+        thumbIpPivot.name = `${sidePrefix}_thumb_ip`;
+        thumbIpPivot.position.set(0, -tl2, 0);
+        thumbIpPivot.add(makeJointSphere(tr2, 'thumb_ip', 'thumb'));
+        thumbIpPivot.add(makeSegmentMesh(tl3, tr2, tr3, true, 'thumb_3', 'thumb', true));
+        thumbMcpPivot.add(thumbIpPivot);
+
+        const handRig = {
+          xSign,
+          palmMesh,
+          fingers: fingerRigs,
+          thumb: {
+            metacarpal: cmcPivot,
+            proximal: thumbMcpPivot,
+            distal: thumbIpPivot,
+            tipOffsetY: -tl3,
+          },
+        };
+        handGroup.userData.handRig = handRig;
+
+        HandBuilder.applyHandPose(handRig, o);
+        return handGroup;
       }
-
-      const thumbScale = 0.65 + 0.68 * o.thumbLength;
-      const tl1 = 0.235 * L * thumbScale;
-      const tl2 = 0.175 * L * thumbScale;
-      const tl3 = 0.145 * L * thumbScale;
-      const tr0 = 0.068 * L * ft;
-      const tr1 = 0.049 * L * ft;
-      const tr2 = 0.040 * L * ft;
-      const tr3 = 0.029 * L * ft;
-
-      const cmcPivot = new THREE.Group();
-      cmcPivot.name = `${sidePrefix}_thumb_cmc`;
-      cmcPivot.position.set(
-        xSign * (-0.022 * L * o.palmThickness),
-        -0.125 * L,
-        0.118 * L * pw
-      );
-      cmcPivot.add(makeJointSphere(tr0 * 0.85, 'thumb_cmc'));
-      cmcPivot.add(makeSegmentMesh(tl1, tr0, tr1, false, 'thumb_1', true));
-      handGroup.add(cmcPivot);
-
-      const thumbMcpPivot = new THREE.Group();
-      thumbMcpPivot.name = `${sidePrefix}_thumb_mcp`;
-      thumbMcpPivot.position.set(0, -tl1, 0);
-      thumbMcpPivot.add(makeJointSphere(tr1, 'thumb_mcp'));
-      thumbMcpPivot.add(makeSegmentMesh(tl2, tr1, tr2, false, 'thumb_2', true));
-      cmcPivot.add(thumbMcpPivot);
-
-      const thumbIpPivot = new THREE.Group();
-      thumbIpPivot.name = `${sidePrefix}_thumb_ip`;
-      thumbIpPivot.position.set(0, -tl2, 0);
-      thumbIpPivot.add(makeJointSphere(tr2, 'thumb_ip'));
-      thumbIpPivot.add(makeSegmentMesh(tl3, tr2, tr3, true, 'thumb_3', true));
-      thumbMcpPivot.add(thumbIpPivot);
-
-      const handRig = {
-        xSign,
-        palmMesh,
-        fingers: fingerRigs,
-        thumb: {
-          metacarpal: cmcPivot,
-          proximal: thumbMcpPivot,
-          distal: thumbIpPivot,
-        },
-      };
-      handGroup.userData.handRig = handRig;
-
-      HandBuilder.applyHandPose(handRig, o);
-      return handGroup;
-    }
-
   static _buildFullPalmGeometry(THREE, human, xSign, handOpts = null) {
       const p = human.proportions;
       const L = Math.max(0.08, p.handLength || 0.17);

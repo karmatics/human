@@ -42,6 +42,8 @@
       "dependsOn": ["viewer"],
       "files": [
         "Library/GeometryInspector.js",
+        "Library/ViewDepth3D.js",
+        "Library/AccuDrawManipulator.js",
         "src/RotationGizmo.js",
         "src/HumanHistory.js",
         "src/TorsoTweaker.js",
@@ -55,7 +57,9 @@
     "DomBasics.js",
     "UITools.js",
     "ThreeJSLoader.js",
-    "GeometryInspector.js"
+    "GeometryInspector.js",
+    "ViewDepth3D.js",
+    "AccuDrawManipulator.js"
   ],
   "styles": [
     "css/teacup.css"
@@ -75,11 +79,13 @@
     "editor-ui": [
       "human/luno.json",
       "Library/GeometryInspector.js",
-      "human/src/RotationGizmo.js",
-      "human/src/HumanHistory.js",
-      "human/src/TorsoTweaker.js",
-      "human/src/FBXExplorer.js",
-      "human/src/HumanUI.js"
+      "Library/ViewDepth3D.js",
+      "Library/AccuDrawManipulator.js",
+      "src/RotationGizmo.js",
+      "src/HumanHistory.js",
+      "src/TorsoTweaker.js",
+      "src/FBXExplorer.js",
+      "src/HumanUI.js"
     ]
   },
   "processedCountSinceCheckpoint": 0,

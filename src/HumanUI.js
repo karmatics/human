@@ -115,979 +115,1040 @@ class HumanUI {
       }
 
   build() {
-                this.injectStyles();
-                this.injectExtraStyles();
-                const human = this.human;
-                const make = globalThis.makeElement;
-                const root = make('div', { className: 'hu-panel' });
+        this.injectStyles();
+        this.injectExtraStyles();
+        const human = this.human;
+        const make = globalThis.makeElement;
+        const root = make('div', { className: 'hu-panel' });
 
-                const topBar = make('div', { className: 'hu-topbar' });
-                const btnUndo = make('button', {
-                  className: 'hu-btn',
-                  title: 'Undo (Ctrl/Cmd+Z)',
-                  onClick: () => human.history?.undo(),
-                }, '↺');
-                const btnRedo = make('button', {
-                  className: 'hu-btn',
-                  title: 'Redo (Ctrl/Cmd+Shift+Z)',
-                  onClick: () => human.history?.redo(),
-                }, '↻');
+        const topBar = make('div', { className: 'hu-topbar' });
+        const btnUndo = make('button', {
+          className: 'hu-btn',
+          title: 'Undo (Ctrl/Cmd+Z)',
+          onClick: () => human.history?.undo(),
+        }, '↺');
+        const btnRedo = make('button', {
+          className: 'hu-btn',
+          title: 'Redo (Ctrl/Cmd+Shift+Z)',
+          onClick: () => human.history?.redo(),
+        }, '↻');
 
-                this.activeMode = 'pose';
-                const btnPoseMode = make('button', { className: 'hu-seg-btn active' }, 'Pose');
-                const btnShapeMode = make('button', { className: 'hu-seg-btn' }, 'Shape');
-                const btnAccuDraw = make('button', {
-                  className: 'hu-btn',
-                  title: 'Toggle AccuDraw (Sculpt Torso, Move/Rotate Human, CAD Lines & Planes)',
-                  onClick: async () => {
-                    if (human.accuDrawSlice && human.accuDrawSlice.isActive?.()) {
-                      await human.setAccuDrawTool('orbit');
-                    } else if (human.accuDrawSlice) {
-                      await human.setAccuDrawTool('pull');
-                    } else {
-                      btnAccuDraw.textContent = '⏳';
-                      await human.toggleAccuDraw(true);
-                      btnAccuDraw.textContent = '🧭';
-                    }
-                  },
-                }, '🧭');
-                const btnFBX = make('button', {
-                  className: 'hu-btn',
-                  title: 'Open Advanced FBX / GLB Rig Inspector',
-                  onClick: () => human.openFBXExplorer?.(),
-                }, '🕺');
-                const btnInspect = make('button', {
-                  className: 'hu-btn',
-                  title: 'Open 3D Geometry Inspector & Multi-View Screenshot Sheet',
-                  onClick: () => human.openInspector?.(),
-                }, '🔍');
-                this.uiRefs.historyButtons = { btnUndo, btnRedo };
-                this.uiRefs.btnFBX = btnFBX;
-                this.uiRefs.btnInspect = btnInspect;
-                this.uiRefs.btnAccuDraw = btnAccuDraw;
+        this.activeMode = 'pose';
+        const btnPoseMode = make('button', { className: 'hu-seg-btn active' }, 'Motion');
+        const btnShapeMode = make('button', { className: 'hu-seg-btn' }, 'Body');
 
-                topBar.appendChild(make('div', { className: 'hu-hist-group' }, btnUndo, btnRedo));
-                topBar.appendChild(make('div', { className: 'hu-seg' }, btnPoseMode, btnShapeMode));
-                if (human._ownsLoader && typeof human.loader?.loadAccuDraw === 'function') {
-                  topBar.appendChild(btnAccuDraw);
-                }
-                if (typeof FBXExplorer !== 'undefined') {
-                  topBar.appendChild(btnFBX);
-                }
-                topBar.appendChild(btnInspect);
-                root.appendChild(topBar);
-
-                const camBar = make('div', { className: 'hu-cam-bar' },
-                  make('span', { className: 'hu-cam-label' }, 'View'),
-                  ...[
-                    ['threeQuarter', '3/4'],
-                    ['front', 'Front'],
-                    ['side', 'Side'],
-                    ['back', 'Back'],
-                    ['head', 'Head'],
-                    ['feet', 'Feet'],
-                  ].map(([vKey, vLabel]) =>
-                    make('button', {
-                      className: 'hu-cam-btn',
-                      title: `Focus camera: ${vLabel}`,
-                      onClick: () => human.setCameraView(vKey),
-                    }, vLabel)
-                  )
-                );
-                root.appendChild(camBar);
-
-                if (typeof FBXExplorer !== 'undefined') {
-                  const figBtns = {};
-                  const figSeg = make('div', { className: 'hu-seg' },
-                    ...[
-                      ['sculpted', 'Sculpted'],
-                      ['maleBot', 'Male Bot'],
-                      ['femaleBot', 'Female Bot'],
-                      ['highpolyBot', 'Highpoly'],
-                    ].map(([fKey, fLabel]) => {
-                      const b = make('button', {
-                        className: `hu-seg-btn${(human.figureModel || 'sculpted') === fKey ? ' active' : ''}`,
-                        style: { padding: '4px 4px', fontSize: '10.5px' },
-                        onClick: async () => {
-                          b.textContent = '⏳';
-                          await human.setFigureModel?.(fKey);
-                          b.textContent = fLabel;
-                        },
-                      }, fLabel);
-                      figBtns[fKey] = b;
-                      return b;
-                    })
-                  );
-
-                  const btnDance = make('button', {
-                    className: 'hu-btn',
-                    title: 'Toggle live Samba / built-in animation on active figure',
-                    onClick: async () => {
-                      btnDance.textContent = '⏳';
-                      await human.toggleFigureDance?.();
-                      this.syncFigureBar();
-                    },
-                  }, '💃');
-
-                  const clipSelect = make('select', {
-                    className: 'hu-select',
-                    style: { display: 'none', padding: '3px 6px', fontSize: '11px' },
-                    onChange: (e) => {
-                      const exp = human.fbxExplorer;
-                      if (!exp) return;
-                      exp._selectClip(parseInt(e.target.value, 10));
-                      if (exp.controlMode !== 'dance') exp.setDanceActive(true);
-                      else this.syncFigureBar();
-                    },
-                  });
-
-                  const figBar = make('div', { style: { display: 'flex', flexDirection: 'column', gap: '4px' } },
-                    make('div', { style: { display: 'flex', alignItems: 'center', gap: '5px' } },
-                      figSeg,
-                      btnDance
-                    ),
-                    clipSelect
-                  );
-                  this.uiRefs.figBtns = figBtns;
-                  this.uiRefs.btnDance = btnDance;
-                  this.uiRefs.figClipSelect = clipSelect;
-                  root.appendChild(figBar);
-                }
-
-                const accuBar = make('div', { className: 'hu-card', style: { display: 'none', gap: '5px', padding: '7px 8px' } });
-                const accuToolBtns = {};
-                const accuReadout = make('div', {
-                  style: { fontFamily: 'monospace', fontSize: '10.5px', color: '#00f2fe', textAlign: 'center', background: '#0b1017', padding: '3px 6px', borderRadius: '5px', border: '1px solid rgba(0,242,254,0.22)' }
-                }, 'DX: 0.000  DY: 0.000');
-
-                const accuToolRow = make('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '4px' } },
-                  [
-                    ['orbit', 'Pose (Off)'],
-                    ['pull', '✨ Sculpt'],
-                    ['moveHuman', 'Move'],
-                    ['rotateHuman', 'Rotate'],
-                    ['path', 'Line'],
-                    ['curve', 'Curve'],
-                    ['rectangle', 'Rect'],
-                  ].map(([tKey, tLabel]) => {
-                    const b = make('button', {
-                      className: `hu-btn${tKey === 'orbit' ? ' active' : ''}`,
-                      style: { flex: '1 1 22%', padding: '3px 4px', fontSize: '10px' },
-                      onClick: () => human.setAccuDrawTool(tKey),
-                    }, tLabel);
-                    accuToolBtns[tKey] = b;
-                    return b;
-                  })
-                );
-
-                const accuPlaneRow = make('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '3px' } }, [
-                  ...['top', 'front', 'side', 'view'].map((p) =>
-                    make('button', {
-                      className: 'hu-btn',
-                      style: { flex: '1', padding: '2px 4px', fontSize: '10px' },
-                      title: `AccuDraw Plane: ${p}`,
-                      onClick: () => human.accuDrawSlice?.setPlane(p),
-                    }, p[0].toUpperCase())
-                  ),
-                  make('button', { className: 'hu-btn', style: { padding: '2px 5px', fontSize: '10px' }, title: 'Rect / Polar [Space]', onClick: () => human.accuDrawSlice?.logic?.switchMode() }, 'Spc'),
-                  make('button', { className: 'hu-btn', style: { padding: '2px 5px', fontSize: '10px' }, title: 'Smart Lock [L]', onClick: () => human.accuDrawSlice?.logic?.handleSmartLock() }, 'L'),
-                  make('button', { className: 'hu-btn', style: { padding: '2px 5px', fontSize: '10px' }, title: 'Set Origin [G]', onClick: () => { const pt = human.accuDrawSlice?.adapter?.getLastWorldPoint(); if (pt) human.accuDrawSlice.setOrigin(pt); } }, 'G'),
-                  make('button', { className: 'hu-btn', style: { padding: '2px 5px', fontSize: '10px' }, title: 'Align to Surface Normal [Q]', onClick: () => human.accuDrawSlice?.adapter?.handleKeyDown?.({ key: 'q', preventDefault() {}, stopPropagation() {} }) }, 'Q'),
-                  make('button', { className: 'hu-btn', style: { padding: '2px 5px', fontSize: '10px' }, title: 'Toggle AccuDraw numeric HUD', onClick: () => { human._accuDrawUiVisible = !human._accuDrawUiVisible; human.accuDrawSlice?.setUiVisible(human._accuDrawUiVisible); } }, 'HUD'),
-                  make('button', { className: 'hu-btn', style: { padding: '2px 5px', fontSize: '10px', color: '#ff7b72' }, title: 'Clear CAD strokes', onClick: () => human.accuDrawSlice?.clearElements() }, 'Clr')
-                ]);
-
-                const pullRadVal = make('span', { className: 'hu-val' }, '9.0 cm');
-                const pullRadSlider = make('input', {
-                  type: 'range',
-                  className: 'hu-slider',
-                  min: '0.02',
-                  max: '0.25',
-                  step: '0.005',
-                  value: '0.09',
-                  onInput: (e) => {
-                    const v = parseFloat(e.target.value);
-                    pullRadVal.textContent = `${(v * 100).toFixed(1)} cm`;
-                    const cmd = human.accuDrawSlice?.adapter?.commands?.pull;
-                    if (cmd) cmd.influenceRadius = v;
-                  },
-                });
-                const pullMirrorChk = make('input', {
-                  type: 'checkbox',
-                  checked: true,
-                  onChange: (e) => {
-                    const cmd = human.accuDrawSlice?.adapter?.commands?.pull;
-                    if (cmd) cmd.mirrorX = e.target.checked;
-                  },
-                });
-                const pullNormChk = make('input', {
-                  type: 'checkbox',
-                  checked: true,
-                  onChange: (e) => {
-                    const cmd = human.accuDrawSlice?.adapter?.commands?.pull;
-                    if (cmd) cmd.autoAlignNormal = e.target.checked;
-                  },
-                });
-                const btnCopyLlm = make('button', {
-                  className: 'hu-btn active',
-                  style: { padding: '3px 6px', fontSize: '10px' },
-                  title: 'Copy sculpted vertex deltas + grid coordinates as JSON for the LLM to bake into code',
-                  onClick: async () => {
-                    const patch = human.exportLLMSculptPatch();
-                    const txt = JSON.stringify(patch, null, 2);
-                    try {
-                      await navigator.clipboard.writeText(txt);
-                      btnCopyLlm.textContent = '✓ Copied LLM';
-                      setTimeout(() => this.syncAccuDrawBar(), 1200);
-                    } catch (_) {
-                      console.log('[Human LLM Sculpt Patch]', txt);
-                    }
-                  },
-                }, '📋 LLM (0)');
-                const btnClearPulls = make('button', {
-                  className: 'hu-btn',
-                  style: { padding: '3px 6px', fontSize: '10px', color: '#ff7b72' },
-                  title: 'Reset all sculpted surface pulls',
-                  onClick: () => {
-                    if (!human.sculptEdits?.length) return;
-                    human.history?.pushSnapshot();
-                    human.sculptEdits = [];
-                    human._rebuildAndSync();
-                    this.syncAccuDrawBar();
-                  },
-                }, 'Reset Pulls');
-
-                const pullOptsBox = make('div', { style: { display: 'flex', flexDirection: 'column', gap: '4px', paddingTop: '2px', borderTop: '1px solid rgba(255,255,255,0.08)' } },
-                  make('div', { className: 'hu-row' },
-                    make('div', { className: 'hu-row-head' }, make('span', 'Sculpt Falloff Radius'), pullRadVal),
-                    pullRadSlider
-                  ),
-                  make('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', flexWrap: 'wrap' } },
-                    make('label', { className: 'hu-check-row', style: { fontSize: '10.5px' } }, pullMirrorChk, make('span', 'Mirror X')),
-                    make('label', { className: 'hu-check-row', style: { fontSize: '10.5px' } }, pullNormChk, make('span', 'Normal')),
-                    btnCopyLlm,
-                    btnClearPulls
-                  )
-                );
-
-                accuBar.append(
-                  accuToolRow,
-                  accuPlaneRow,
-                  pullOptsBox,
-                  accuReadout,
-                  make('div', { className: 'hu-hint' }, 'Drag background to Orbit; click Torso to pull w/ AccuDraw (X/Y/Z, Space, typed dist).')
-                );
-                this.uiRefs.accuBar = accuBar;
-                this.uiRefs.accuToolBtns = accuToolBtns;
-                this.uiRefs.accuReadout = accuReadout;
-                this.uiRefs.pullOptsBox = pullOptsBox;
-                this.uiRefs.btnCopyLlm = btnCopyLlm;
-                root.appendChild(accuBar);
-
-                const poseSection = make('div', { className: 'hu-section' });
-                const shapeSection = make('div', { className: 'hu-section', style: { display: 'none' } });
-                root.appendChild(poseSection);
-                root.appendChild(shapeSection);
-
-                const switchMode = (mode) => {
-                  this.activeMode = mode;
-                  poseSection.style.display = mode === 'pose' ? 'flex' : 'none';
-                  shapeSection.style.display = mode === 'shape' ? 'flex' : 'none';
-                  btnPoseMode.classList.toggle('active', mode === 'pose');
-                  btnShapeMode.classList.toggle('active', mode === 'shape');
-                  if (mode === 'shape' && this.activeShapeTab === 'profile') {
-                    this.renderProfileSVG();
-                    this.renderProfileControls();
-                  }
-                  if (mode === 'shape' && this.activeShapeTab === 'sculpt') {
-                    this.renderSculptTab();
-                  }
-                };
-                btnPoseMode.addEventListener('click', () => switchMode('pose'));
-                btnShapeMode.addEventListener('click', () => switchMode('shape'));
-
-                const presetBar = make('div', { className: 'hu-presets' });
-                this.uiRefs.posePresetBtns = {};
-                for (const [key, info] of Object.entries(HumanPresets.POSE_PRESETS)) {
-                  const b = make('button', {
-                    className: `hu-btn${key === 'contrapposto' ? ' active' : ''}`,
-                    onClick: () => {
-                      human.setPosePreset(key);
-                      Object.entries(this.uiRefs.posePresetBtns).forEach(([pk, pb]) => {
-                        pb.classList.toggle('active', pk === key);
-                      });
-                    },
-                  }, info.name);
-                  this.uiRefs.posePresetBtns[key] = b;
-                  presetBar.appendChild(b);
-                }
-                poseSection.appendChild(presetBar);
-
-                const jointCard = make('div', { className: 'hu-card' });
-                jointCard.appendChild(
-                  make('div', { className: 'hu-hint' },
-                    'Click any limb to pose, click again to cycle planes, or press Esc / click empty space to deselect.'
-                  )
-                );
-
-                const jointSelect = make('select', {
-                  className: 'hu-select',
-                  onChange: (e) => {
-                    if (e.target.value) human.selectJoint(e.target.value);
-                    else human.deselectJoint();
-                  },
-                });
-                const noneOpt = make('option', { value: '' }, '— None Selected —');
-                if (!human.selectedJoint) noneOpt.selected = true;
-                jointSelect.appendChild(noneOpt);
-                for (const [jKey, meta] of Object.entries(HumanPresets.JOINT_LIMITS)) {
-                  const opt = make('option', { value: jKey }, meta.label);
-                  if (jKey === human.selectedJoint) opt.selected = true;
-                  jointSelect.appendChild(opt);
-                }
-                this.uiRefs.jointSelect = jointSelect;
-                jointCard.appendChild(jointSelect);
-
-                const axisPillsBox = make('div', { className: 'hu-presets' });
-                this.uiRefs.axisPillsBox = axisPillsBox;
-                jointCard.appendChild(axisPillsBox);
-
-                const jointSlidersBox = make('div', { className: 'hu-section' });
-                this.uiRefs.jointSlidersBox = jointSlidersBox;
-                jointCard.appendChild(jointSlidersBox);
-
-                const quickBtns = make('div', { className: 'hu-presets' },
-                  make('button', {
-                    className: 'hu-btn',
-                    onClick: () => {
-                      if (!human.selectedJoint) return;
-                      const def = HumanPresets.POSE_PRESETS.neutral.joints[human.selectedJoint];
-                      if (def) {
-                        human.history?.pushSnapshot();
-                        human.pose[human.selectedJoint] = { ...def };
-                        human.applyPose();
-                        this.renderSelectedJointSliders();
-                      }
-                    },
-                  }, 'Zero Joint'),
-                  make('button', {
-                    className: 'hu-btn',
-                    onClick: () => {
-                      if (!human.selectedJoint) return;
-                      const opp = human.selectedJoint.startsWith('left')
-                        ? human.selectedJoint.replace('left', 'right')
-                        : human.selectedJoint.startsWith('right')
-                          ? human.selectedJoint.replace('right', 'left')
-                          : null;
-                      if (opp && human.pose[opp]) {
-                        human.history?.pushSnapshot();
-                        human.pose[opp] = { ...human.pose[human.selectedJoint] };
-                        human.applyPose();
-                      }
-                    },
-                  }, 'Mirror Side')
-                );
-                jointCard.appendChild(quickBtns);
-                poseSection.appendChild(jointCard);
-
-                const poseJsonArea = make('textarea', { className: 'hu-textarea' });
-                poseJsonArea.value = human.history ? JSON.stringify(JSON.parse(human.history.capturePoseSnapshot()), null, 2) : '';
-                this.uiRefs.poseJsonArea = poseJsonArea;
-
-                const chartPreviewImg = make('img', {
-                  style: {
-                    display: 'none', width: '100%', maxHeight: '160px', objectFit: 'contain',
-                    borderRadius: '6px', border: '1px solid rgba(255,255,255,0.14)', background: '#0c1017',
-                  },
-                });
-                const chartStatus = make('div', { className: 'hu-hint', style: { color: '#7cc4ff' } }, '');
-
-                const btnPoseChart = make('button', {
-                  className: 'hu-btn active',
-                  title: 'Render & copy 8-pose visual calibration chart PNG for LLM posing',
-                  onClick: async () => {
-                    btnPoseChart.textContent = '⏳ Rendering...';
-                    const res = await human.capturePoseChart?.();
-                    btnPoseChart.textContent = '📊 Pose Chart';
-                    if (res) {
-                      chartPreviewImg.src = res.dataUrl;
-                      chartPreviewImg.style.display = 'block';
-                      chartStatus.textContent = res.copied
-                        ? '✓ Copied 8-Pose Chart PNG to clipboard! Paste into LLM chat.'
-                        : 'Rendered chart (right-click preview to copy).';
-                    }
-                  },
-                }, '📊 Pose Chart');
-
-                const btnCopySpec = make('button', {
-                  className: 'hu-btn',
-                  title: 'Copy joint angle limits, sign conventions & chart preset numbers as text',
-                  onClick: async () => {
-                    const txt = human.exportLLMPoseSpecText?.() || '';
-                    poseJsonArea.value = txt;
-                    try {
-                      await navigator.clipboard.writeText(txt);
-                      chartStatus.textContent = '✓ Copied Pose Spec text to clipboard!';
-                    } catch (_) {}
-                  },
-                }, '📄 Spec Text');
-
-                const btnLlmPoseBrief = make('button', {
-                  className: 'hu-btn',
-                  title: 'Copy compact current Pose + Height + Landmarks + Scene Bounding Boxes JSON',
-                  onClick: async () => {
-                    const brief = human.exportLLMPoseBrief();
-                    const txt = JSON.stringify(brief, null, 2);
-                    poseJsonArea.value = txt;
-                    try {
-                      await navigator.clipboard.writeText(txt);
-                      chartStatus.textContent = '✓ Copied current Pose + Scene Brief JSON!';
-                    } catch (_) {}
-                  },
-                }, '🤖 Brief JSON');
-
-                const btnSavePose = make('button', {
-                  className: 'hu-btn',
-                  onClick: () => {
-                    human.history?.savePoseCheckpoint();
-                    btnSavePose.textContent = '✓ Saved';
-                    setTimeout(() => { btnSavePose.textContent = 'Save Pose'; }, 1000);
-                  },
-                }, 'Save Pose');
-
-                const poseIoDrawer = make('details', { className: 'hu-more' },
-                  make('summary', 'LLM Pose Chart, Save & JSON'),
-                  make('div', { className: 'hu-more-body' },
-                    make('div', { className: 'hu-presets' },
-                      btnPoseChart,
-                      btnCopySpec,
-                      btnLlmPoseBrief,
-                      btnSavePose,
-                      make('button', { className: 'hu-btn', onClick: () => human.history?.revertPoseCheckpoint() }, 'Revert Pose'),
-                      make('button', {
-                        className: 'hu-btn',
-                        onClick: () => {
-                          if (human.history) poseJsonArea.value = JSON.stringify(JSON.parse(human.history.capturePoseSnapshot()), null, 2);
-                        },
-                      }, 'Export'),
-                      make('button', {
-                        className: 'hu-btn',
-                        onClick: () => {
-                          try {
-                            const parsed = JSON.parse(poseJsonArea.value);
-                            human.history?.pushSnapshot();
-                            if (!human.history?.applyPoseSnapshot(parsed)) {
-                              alert('JSON does not contain valid pose data.');
-                            }
-                          } catch (err) {
-                            alert('Invalid Pose JSON: ' + err.message);
-                          }
-                        },
-                      }, 'Import')
-                    ),
-                    chartStatus,
-                    chartPreviewImg,
-                    poseJsonArea
-                  )
-                );
-                poseSection.appendChild(poseIoDrawer);
-
-                this.syncAxisPills();
-                this.renderSelectedJointSliders();
-
-                const shapeTabBar = make('div', { className: 'hu-tabs' });
-                const shapeTabContents = {
-                  sculpt: make('div', { className: 'hu-section' }),
-                  proportions: make('div', { className: 'hu-section', style: { display: 'none' } }),
-                  profile: make('div', { className: 'hu-section', style: { display: 'none' } }),
-                  look: make('div', { className: 'hu-section', style: { display: 'none' } }),
-                };
-                this.uiRefs.tabContents = shapeTabContents;
-                this.activeShapeTab = 'sculpt';
-
-                const shapeTabButtons = {};
-                const switchShapeTab = (tabKey) => {
-                  this.activeShapeTab = tabKey;
-                  for (const [k, el] of Object.entries(shapeTabContents)) {
-                    el.style.display = k === tabKey ? 'flex' : 'none';
-                    shapeTabButtons[k].classList.toggle('active', k === tabKey);
-                  }
-                  if (tabKey === 'profile') {
-                    this.renderProfileSVG();
-                    this.renderProfileControls();
-                  }
-                  if (tabKey === 'sculpt') {
-                    this.renderSculptTab();
-                  }
-                };
-                this.uiRefs.switchTab = (tabKey) => {
-                  switchMode('shape');
-                  switchShapeTab(tabKey);
-                };
-
-                [
-                  ['sculpt', 'Sculpt'],
-                  ['proportions', 'Lengths'],
-                  ['profile', 'Profile'],
-                  ['look', 'Look'],
-                ].forEach(([key, label]) => {
-                  const tb = make('button', {
-                    className: `hu-tab${key === 'sculpt' ? ' active' : ''}`,
-                    onClick: () => switchShapeTab(key),
-                  }, label);
-                  shapeTabButtons[key] = tb;
-                  shapeTabBar.appendChild(tb);
-                });
-
-                shapeSection.appendChild(shapeTabBar);
-                shapeSection.appendChild(shapeTabContents.sculpt);
-                shapeSection.appendChild(shapeTabContents.proportions);
-                shapeSection.appendChild(shapeTabContents.profile);
-                shapeSection.appendChild(shapeTabContents.look);
-
-                this.activeSculptTarget = 'torso';
-                const sculptBox = make('div', { className: 'hu-section' });
-                this.uiRefs.sculptBox = sculptBox;
-                shapeTabContents.sculpt.appendChild(sculptBox);
-                this.renderSculptTab();
-
-                const fmtHeight = (m) => {
-                  const totalIn = Math.round(m * 39.3701);
-                  const ft = Math.floor(totalIn / 12);
-                  const inch = totalIn % 12;
-                  return `${m.toFixed(2)} m (${ft}'${inch}")`;
-                };
-                const curHeightM = 1.72 * (human.transformOptions.scale || 1);
-                const heightVal = make('span', { className: 'hu-val' }, fmtHeight(curHeightM));
-                const heightInput = make('input', {
-                  type: 'range',
-                  className: 'hu-slider',
-                  min: '1.10',
-                  max: '2.20',
-                  step: '0.01',
-                  value: String(curHeightM.toFixed(2)),
-                  onPointerdown: () => { this._sliderPreSnap = human.history?.captureSnapshot(); },
-                  onChange: () => { if (this._sliderPreSnap) { human.history?.pushSnapshot(this._sliderPreSnap); this._sliderPreSnap = null; } },
-                  onInput: (e) => {
-                    const hm = parseFloat(e.target.value);
-                    heightVal.textContent = fmtHeight(hm);
-                    human.setTransform({ scale: hm / 1.72 });
-                  },
-                });
-                this.uiRefs.heightControl = { input: heightInput, valSpan: heightVal, fmt: fmtHeight };
-                shapeTabContents.proportions.appendChild(
-                  make('div', { className: 'hu-card', style: { gap: '4px' } },
-                    make('div', { className: 'hu-row-head' }, make('span', 'Figure Height / Size'), heightVal),
-                    heightInput
-                  )
-                );
-
-                const propFields = [
-                  ['pelvisWidth', 'Pelvis Width (Hip Span)', 0.10, 0.36, 0.005],
-                  ['lumbarLength', 'Lumbar Spine Length', 0.08, 0.30, 0.005],
-                  ['thoraxLength', 'Thorax / Chest Length', 0.14, 0.42, 0.005],
-                  ['shoulderWidth', 'Shoulder Span', 0.20, 0.56, 0.005],
-                  ['neckLength', 'Neck Length', 0.04, 0.22, 0.005],
-                  ['headHeight', 'Head Length (Crown → Chin)', 0.14, 0.32, 0.005],
-                  ['upperArmLength', 'Upper Arm (Shoulder→Elbow)', 0.15, 0.48, 0.005],
-                  ['forearmLength', 'Forearm (Elbow→Wrist)', 0.14, 0.44, 0.005],
-                  ['handLength', 'Hand Paddle Length', 0.08, 0.28, 0.005],
-                  ['thighLength', 'Thigh (Hip→Knee)', 0.22, 0.65, 0.005],
-                  ['shinLength', 'Shin (Knee→Ankle)', 0.22, 0.65, 0.005],
-                  ['footLength', 'Foot Length', 0.12, 0.36, 0.005],
-                ];
-
-                this.uiRefs.propInputs = {};
-                for (const [key, label, min, max, step] of propFields) {
-                  const valSpan = make('span', { className: 'hu-val' }, `${human.proportions[key].toFixed(3)} m`);
-                  const input = make('input', {
-                    type: 'range',
-                    className: 'hu-slider',
-                    min: String(min),
-                    max: String(max),
-                    step: String(step),
-                    value: String(human.proportions[key]),
-                    onPointerdown: () => { this._sliderPreSnap = human.history?.captureSnapshot(); },
-                    onChange: () => { if (this._sliderPreSnap) { human.history?.pushSnapshot(this._sliderPreSnap); this._sliderPreSnap = null; } },
-                    onInput: (e) => {
-                      const val = parseFloat(e.target.value);
-                      valSpan.textContent = `${val.toFixed(3)} m`;
-                      human.setProportions({ [key]: val });
-                    },
-                  });
-                  this.uiRefs.propInputs[key] = { input, valSpan };
-                  shapeTabContents.proportions.appendChild(
-                    make('div', { className: 'hu-row' },
-                      make('div', { className: 'hu-row-head' }, make('span', label), valSpan),
-                      input
-                    )
-                  );
-                }
-
-                shapeTabContents.proportions.appendChild(
-                  make('div', { className: 'hu-presets' },
-                    make('button', {
-                      className: 'hu-btn',
-                      onClick: () => {
-                        human.history?.pushSnapshot();
-                        human.setTransform({ scale: 1.0 });
-                        human.setProportions({ ...HumanPresets.DEFAULT_PROPORTIONS });
-                      },
-                    }, 'Reset Lengths & Size')
-                  )
-                );
-
-                const secSelect = make('select', {
-                  className: 'hu-select',
-                  onChange: (e) => {
-                    human.selectedSection = e.target.value;
-                    this.renderProfileSVG();
-                    this.renderProfileControls();
-                  },
-                });
-                for (const [sKey, sVal] of Object.entries(human.sectionProfiles)) {
-                  const opt = make('option', { value: sKey }, sVal.label);
-                  if (sKey === human.selectedSection) opt.selected = true;
-                  secSelect.appendChild(opt);
-                }
-                this.uiRefs.secSelect = secSelect;
-                shapeTabContents.profile.appendChild(secSelect);
-
-                const dirBar = make('div', { className: 'hu-dir-bar' });
-                this.uiRefs.dirButtons = {};
-                [
-                  ['outer', 'Outer'],
-                  ['inner', 'Inner'],
-                  ['front', 'Front'],
-                  ['back', 'Back'],
-                  ['all', 'All 4'],
-                ].forEach(([dKey, dLabel]) => {
-                  const btn = make('button', {
-                    className: `hu-btn${human.selectedDirection === dKey ? ' active' : ''}`,
-                    onClick: () => {
-                      human.selectedDirection = dKey;
-                      for (const [k, b] of Object.entries(this.uiRefs.dirButtons)) {
-                        b.classList.toggle('active', k === dKey);
-                      }
-                      this.renderProfileSVG();
-                      this.renderProfileControls();
-                    },
-                  }, dLabel);
-                  this.uiRefs.dirButtons[dKey] = btn;
-                  dirBar.appendChild(btn);
-                });
-                shapeTabContents.profile.appendChild(dirBar);
-
-                const svgWrap = make('div', { className: 'hu-svg-box' });
-                this.uiRefs.profileSvgWrap = svgWrap;
-                shapeTabContents.profile.appendChild(svgWrap);
-
-                shapeTabContents.profile.appendChild(
-                  make('div', { className: 'hu-hint' }, 'Green = Bezier handles, Orange = Cap/Shaft knots (rTop/rBot), Blue = Pivots.')
-                );
-
-                const profileControlsBox = make('div', { className: 'hu-section' });
-                this.uiRefs.profileControlsBox = profileControlsBox;
-                shapeTabContents.profile.appendChild(profileControlsBox);
-
-                this.renderProfileSVG();
-                this.renderProfileControls();
-
-                this.uiRefs.lookInputs = { sliders: {}, checkboxes: {}, swatches: {} };
-
-                const lookSlidersCard = make('div', { className: 'hu-card' });
-                const addShapeSlider = (key, label, min, max, step, fmt) => {
-                  const valSpan = make('span', { className: 'hu-val' }, fmt(human.shapeOptions[key]));
-                  const input = make('input', {
-                    type: 'range',
-                    className: 'hu-slider',
-                    min: String(min),
-                    max: String(max),
-                    step: String(step),
-                    value: String(human.shapeOptions[key]),
-                    onPointerdown: () => { this._lookPreSnap = human.history?.captureSnapshot(); },
-                    onChange: () => {
-                      if (this._lookPreSnap) {
-                        human.history?.pushSnapshot(this._lookPreSnap);
-                        this._lookPreSnap = null;
-                      }
-                    },
-                    onInput: (e) => {
-                      const v = parseFloat(e.target.value);
-                      human.shapeOptions[key] = v;
-                      valSpan.textContent = fmt(v);
-                      human._buildSkeleton();
-                      human.applyPose();
-                    },
-                  });
-                  this.uiRefs.lookInputs.sliders[key] = { input, valSpan, fmt };
-                  lookSlidersCard.appendChild(
-                    make('div', { className: 'hu-row' },
-                      make('div', { className: 'hu-row-head' }, make('span', label), valSpan),
-                      input
-                    )
-                  );
-                };
-
-                addShapeSlider('squareness', 'Global Squareness (Circle → Squircle)', 0, 1, 0.02, (v) => v.toFixed(2));
-                addShapeSlider('jointScale', 'Joint Pivot Sphere Scale', 0.4, 1.4, 0.04, (v) => `${v.toFixed(2)}x`);
-                shapeTabContents.look.appendChild(lookSlidersCard);
-
-                const matCard = make('div', { className: 'hu-card' },
-                  make('div', { className: 'hu-row-head' }, make('span', 'Studio Material'))
-                );
-                const swatchGrid = make('div', { className: 'hu-swatches' });
-                for (const [mKey, mVal] of Object.entries(HumanPresets.MATERIAL_PRESETS)) {
-                  const hexStr = `#${mVal.limbColor.toString(16).padStart(6, '0')}`;
-                  const sw = make('button', {
-                    className: `hu-swatch${mKey === human.shapeOptions.materialPreset ? ' active' : ''}`,
-                    onClick: () => {
-                      human.history?.pushSnapshot();
-                      human.shapeOptions.materialPreset = mKey;
-                      human._updateMaterials();
-                      Object.entries(this.uiRefs.lookInputs.swatches).forEach(([k, el]) => {
-                        el.classList.toggle('active', k === mKey);
-                      });
-                    },
-                  },
-                    make('span', { className: 'hu-swatch-dot', style: { background: hexStr } }),
-                    make('span', mVal.name)
-                  );
-                  this.uiRefs.lookInputs.swatches[mKey] = sw;
-                  swatchGrid.appendChild(sw);
-                }
-                matCard.appendChild(swatchGrid);
-                shapeTabContents.look.appendChild(matCard);
-
-                const checksCard = make('div', { className: 'hu-card' });
-                const addCheckbox = (key, label, onToggle) => {
-                  const cb = make('input', {
-                    type: 'checkbox',
-                    checked: human.shapeOptions[key],
-                    onChange: (e) => {
-                      human.history?.pushSnapshot();
-                      human.shapeOptions[key] = e.target.checked;
-                      onToggle(e.target.checked);
-                    },
-                  });
-                  this.uiRefs.lookInputs.checkboxes[key] = cb;
-                  checksCard.appendChild(make('label', { className: 'hu-check-row' }, cb, make('span', label)));
-                };
-
-                addCheckbox('unifiedTorso', 'Seamless Single-Piece Torso', () => { human._buildSkeleton(); human.applyPose(); });
-                addCheckbox('highlightSelectedLimb', 'Highlight Selected Limb Surface', () => human._refreshSelectedVisuals());
-                addCheckbox('showGizmo', 'Show 3D Rotation Plane Gizmo', () => human.gizmo?.refresh());
-                addCheckbox('showJointSpheres', 'Show Joint Pivot Spheres', () => human._refreshSelectedVisuals());
-                addCheckbox('distinctJoints', 'Distinct Joint Sphere Material', () => human._updateMaterials());
-                addCheckbox('showAxes', 'Show All Joint Rotation Axes', () => human._refreshSelectedVisuals());
-                addCheckbox('groundSnap', 'Snap Lowest Foot to Floor (y = 0)', () => human.applyPose());
-                addCheckbox('wireframeCage', 'Wireframe Cage (On Solid)', () => human._updateMaterials());
-                addCheckbox('wireframe', 'Wireframe Only', () => human._updateMaterials());
-                shapeTabContents.look.appendChild(checksCard);
-
-                const shapeJsonArea = make('textarea', { className: 'hu-textarea' });
-                shapeJsonArea.value = human.history ? JSON.stringify(JSON.parse(human.history.captureShapeSnapshot()), null, 2) : '';
-                this.uiRefs.shapeJsonArea = shapeJsonArea;
-
-                const btnSaveShape = make('button', {
-                  className: 'hu-btn',
-                  onClick: () => {
-                    human.history?.saveShapeCheckpoint();
-                    btnSaveShape.textContent = '✓ Saved';
-                    setTimeout(() => { btnSaveShape.textContent = 'Save Shape'; }, 1000);
-                  },
-                }, 'Save Shape');
-
-                const shapeIoDrawer = make('details', { className: 'hu-more' },
-                  make('summary', 'Save, Revert & Figure JSON'),
-                  make('div', { className: 'hu-more-body' },
-                    make('div', { className: 'hu-presets' },
-                      btnSaveShape,
-                      make('button', { className: 'hu-btn', onClick: () => human.history?.revertShapeCheckpoint() }, 'Revert Shape'),
-                      make('button', {
-                        className: 'hu-btn',
-                        onClick: () => {
-                          if (human.history) shapeJsonArea.value = JSON.stringify(JSON.parse(human.history.captureShapeSnapshot()), null, 2);
-                        },
-                      }, 'Export'),
-                      make('button', {
-                        className: 'hu-btn',
-                        onClick: () => {
-                          try {
-                            const parsed = JSON.parse(shapeJsonArea.value);
-                            human.history?.pushSnapshot();
-                            if (!human.history?.applyShapeSnapshot(parsed)) {
-                              alert('JSON does not contain valid figure/shape data.');
-                            }
-                          } catch (err) {
-                            alert('Invalid Shape JSON: ' + err.message);
-                          }
-                        },
-                      }, 'Import')
-                    ),
-                    shapeJsonArea
-                  )
-                );
-                shapeSection.appendChild(shapeIoDrawer);
-
-                const isEmbedded = !human._ownsLoader;
-                const pos = isEmbedded
-                  ? [Math.max(280, window.innerWidth - 375), 56]
-                  : [18, 18];
-
-                this.dialog = UITools.makeDialog({
-                  title: isEmbedded ? 'Human Pose & Sculpt' : 'Human Studio',
-                  content: root,
-                  width: '355px',
-                  height: isEmbedded ? '600px' : '660px',
-                  position: pos,
-                  allowMaximize: false,
-                  allowTransparency: true,
-                  stateId: isEmbedded ? 'human_embedded_editor' : 'human_skeleton_inspector',
-                });
-
-                this.syncHistoryButtons();
-                this.syncAccuDrawBar();
-                this.syncFigureBar();
-                return this.dialog;
-              }
-  renderSelectedJointSliders() {
-      const box = this.uiRefs.jointSlidersBox;
-      if (!box) return;
-      box.innerHTML = '';
-
-      const human = this.human;
-      const make = globalThis.makeElement;
-      if (!human.selectedJoint) {
-        box.appendChild(
-          make('div', { className: 'hu-hint' }, 'No joint selected. Click any limb in 3D or pick a joint above.')
-        );
-        return;
-      }
-
-      const meta = HumanPresets.JOINT_LIMITS[human.selectedJoint];
-      const current = human.pose[human.selectedJoint];
-      if (!meta || !current) return;
-
-      this.uiRefs.activeJointSliders = {};
-
-      for (const axis of meta.axes) {
-        const val = current[axis.key] !== undefined ? current[axis.key] : 0;
-        const valSpan = make('span', { className: 'hu-val' }, `${Math.round(val)}°`);
-        const slider = make('input', {
-          type: 'range',
-          className: 'hu-slider',
-          min: String(axis.min),
-          max: String(axis.max),
-          step: '1',
-          value: String(val),
-          onPointerdown: () => { this._jointSliderPreSnap = human.history?.captureSnapshot(); },
-          onChange: () => {
-            if (this._jointSliderPreSnap) {
-              human.history?.pushSnapshot(this._jointSliderPreSnap);
-              this._jointSliderPreSnap = null;
-            }
-          },
-          onInput: (e) => {
-            const deg = parseFloat(e.target.value);
-            current[axis.key] = deg;
-            valSpan.textContent = `${Math.round(deg)}°`;
-            human.applyPose();
+        const snapPreviewBox = make('div', {
+          className: 'hu-card',
+          style: { display: 'none', gap: '6px', padding: '7px 8px' },
+        });
+        const snapStatus = make('div', { className: 'hu-hint', style: { color: '#7cc4ff' } }, '');
+        const snapImg = make('img', {
+          style: {
+            width: '100%', maxHeight: '140px', objectFit: 'contain',
+            borderRadius: '6px', border: '1px solid rgba(255,255,255,0.14)', background: '#0c1017',
           },
         });
-        this.uiRefs.activeJointSliders[axis.key] = { slider, valSpan };
+        const snapBtns = make('div', { style: { display: 'flex', gap: '5px', flexWrap: 'wrap' } },
+          make('button', {
+            className: 'hu-btn',
+            onClick: () => human.captureDiagnosticScreenshot?.(true),
+          }, '4-View Sheet'),
+          make('button', {
+            className: 'hu-btn',
+            onClick: () => {
+              if (!snapImg.src) return;
+              const a = document.createElement('a');
+              a.download = `${human.figureModel || 'human'}_view.png`;
+              a.href = snapImg.src;
+              a.click();
+            },
+          }, '⬇ PNG'),
+          make('button', {
+            className: 'hu-btn',
+            onClick: () => { snapPreviewBox.style.display = 'none'; },
+          }, 'Hide')
+        );
+        snapPreviewBox.append(snapStatus, snapImg, snapBtns);
 
-        box.appendChild(
-          make('div', { className: 'hu-row' },
-            make('div', { className: 'hu-row-head' }, make('span', axis.label), valSpan),
-            slider
+        const btnSnapshot = make('button', {
+          className: 'hu-btn',
+          title: 'Capture Screenshot & Copy to Clipboard',
+          onClick: async () => {
+            btnSnapshot.textContent = '⏳';
+            const res = await human.captureDiagnosticScreenshot?.(false);
+            btnSnapshot.textContent = '📸';
+            if (res?.dataUrl) {
+              snapImg.src = res.dataUrl;
+              snapStatus.textContent = res.copied
+                ? '✓ Screenshot copied! Paste directly into chat.'
+                : 'Captured screenshot (right-click preview or ⬇ PNG).';
+              snapPreviewBox.style.display = 'flex';
+            }
+          },
+        }, '📸');
+
+        const btnAccuDraw = make('button', {
+          className: 'hu-btn',
+          title: 'Toggle AccuDraw Sculpt / CAD Tools',
+          onClick: async () => {
+            if (human.accuDrawSlice && human.accuDrawSlice.isActive?.()) {
+              await human.setAccuDrawTool('orbit');
+            } else if (human.accuDrawSlice) {
+              await human.setAccuDrawTool('pull');
+            } else {
+              btnAccuDraw.textContent = '⏳';
+              await human.toggleAccuDraw(true);
+              btnAccuDraw.textContent = '🧭';
+            }
+          },
+        }, '🧭');
+
+        const btnFBX = make('button', {
+          className: 'hu-btn',
+          title: 'Advanced Rig Inspector & Custom File Import',
+          onClick: () => human.openFBXExplorer?.(false),
+        }, '⚙️');
+
+        const btnInspect = make('button', {
+          className: 'hu-btn',
+          title: '3D Geometry & 4-View Sheet Inspector',
+          onClick: () => human.openInspector?.(),
+        }, '🔍');
+
+        this.uiRefs.historyButtons = { btnUndo, btnRedo };
+        this.uiRefs.btnFBX = btnFBX;
+        this.uiRefs.btnInspect = btnInspect;
+        this.uiRefs.btnAccuDraw = btnAccuDraw;
+        this.uiRefs.btnShapeMode = btnShapeMode;
+
+        topBar.appendChild(make('div', { className: 'hu-hist-group' }, btnUndo, btnRedo));
+        topBar.appendChild(make('div', { className: 'hu-seg' }, btnPoseMode, btnShapeMode));
+        topBar.appendChild(btnSnapshot);
+        if (human._ownsLoader && typeof human.loader?.loadAccuDraw === 'function') {
+          topBar.appendChild(btnAccuDraw);
+        }
+        if (typeof FBXExplorer !== 'undefined') {
+          topBar.appendChild(btnFBX);
+        }
+        topBar.appendChild(btnInspect);
+        root.appendChild(topBar);
+        root.appendChild(snapPreviewBox);
+
+        const camBar = make('div', { className: 'hu-cam-bar' },
+          make('span', { className: 'hu-cam-label' }, 'View'),
+          ...[
+            ['threeQuarter', '3/4'],
+            ['front', 'Front'],
+            ['side', 'Side'],
+            ['back', 'Back'],
+            ['head', 'Head'],
+            ['feet', 'Feet'],
+          ].map(([vKey, vLabel]) =>
+            make('button', {
+              className: 'hu-cam-btn',
+              title: `Focus camera: ${vLabel}`,
+              onClick: () => human.setCameraView(vKey),
+            }, vLabel)
           )
         );
-      }
-    }
+        root.appendChild(camBar);
 
-  syncValues() {
-        const human = this.human;
-        if (this.uiRefs.jointSelect) {
-          this.uiRefs.jointSelect.value = human.selectedJoint || '';
+        if (typeof FBXExplorer !== 'undefined') {
+          const figBtns = {};
+          const figLabels = [
+            ['sculpted', 'Sculpted'],
+            ['maleBot', 'Mixamo Male'],
+            ['femaleBot', 'Mixamo Female'],
+            ['highpolyBot', 'Robot'],
+          ];
+          const figSeg = make('div', { className: 'hu-seg' },
+            ...figLabels.map(([fKey, fLabel]) => {
+              const b = make('button', {
+                className: `hu-seg-btn${(human.figureModel || 'sculpted') === fKey ? ' active' : ''}`,
+                style: { padding: '5px 4px', fontSize: '10.5px' },
+                onClick: async () => {
+                  b.textContent = '⏳';
+                  await human.setFigureModel?.(fKey);
+                  b.textContent = fLabel;
+                  this.syncFigureBar();
+                },
+              }, fLabel);
+              figBtns[fKey] = b;
+              return b;
+            })
+          );
+
+          const btnColors = make('button', {
+            className: 'hu-btn',
+            style: { display: 'none', padding: '4px 8px', fontSize: '10.5px' },
+            title: 'Adjust the two main robot colors',
+            onClick: () => this.openColorEditor(),
+          }, '🎨 Colors (2)');
+
+          const btnExport = make('button', {
+            className: 'hu-btn',
+            style: { display: 'none', padding: '4px 8px', fontSize: '10.5px' },
+            title: 'Export model / animation (.glb)',
+            onClick: () => this.openExportDialog(),
+          }, '💾 Export');
+
+          const modelActionsRow = make('div', {
+            style: { display: 'none', gap: '5px', alignItems: 'center', justifyContent: 'space-between' },
+          }, btnColors, btnExport);
+
+          const figBar = make('div', { className: 'hu-card', style: { gap: '6px', padding: '7px 8px' } },
+            figSeg,
+            modelActionsRow
+          );
+
+          this.uiRefs.figBtns = figBtns;
+          this.uiRefs.btnColors = btnColors;
+          this.uiRefs.btnExport = btnExport;
+          this.uiRefs.modelActionsRow = modelActionsRow;
+          root.appendChild(figBar);
         }
-        if (this.uiRefs.heightControl) {
-          const hm = 1.72 * (human.transformOptions.scale || 1);
-          this.uiRefs.heightControl.input.value = String(hm.toFixed(2));
-          this.uiRefs.heightControl.valSpan.textContent = this.uiRefs.heightControl.fmt(hm);
-        }
-        if (this.uiRefs.propInputs) {
-          for (const [k, ref] of Object.entries(this.uiRefs.propInputs)) {
-            if (human.proportions[k] !== undefined) {
-              ref.input.value = String(human.proportions[k]);
-              ref.valSpan.textContent = `${human.proportions[k].toFixed(3)} m`;
-            }
+
+        const accuBar = make('div', { className: 'hu-card', style: { display: 'none', gap: '5px', padding: '7px 8px' } });
+        const accuToolBtns = {};
+        const accuReadout = make('div', {
+          style: { fontFamily: 'monospace', fontSize: '10.5px', color: '#00f2fe', textAlign: 'center', background: '#0b1017', padding: '3px 6px', borderRadius: '5px', border: '1px solid rgba(0,242,254,0.22)' }
+        }, 'DX: 0.000  DY: 0.000');
+
+        const accuToolRow = make('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '4px' } },
+          [
+            ['orbit', 'Pose (Off)'],
+            ['pull', '✨ Sculpt'],
+            ['moveHuman', 'Move'],
+            ['rotateHuman', 'Rotate'],
+            ['path', 'Line'],
+            ['curve', 'Curve'],
+            ['rectangle', 'Rect'],
+          ].map(([tKey, tLabel]) => {
+            const b = make('button', {
+              className: `hu-btn${tKey === 'orbit' ? ' active' : ''}`,
+              style: { flex: '1 1 22%', padding: '3px 4px', fontSize: '10px' },
+              onClick: () => human.setAccuDrawTool(tKey),
+            }, tLabel);
+            accuToolBtns[tKey] = b;
+            return b;
+          })
+        );
+
+        const accuPlaneRow = make('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '3px' } }, [
+          ...['top', 'front', 'side', 'view'].map((p) =>
+            make('button', {
+              className: 'hu-btn',
+              style: { flex: '1', padding: '2px 4px', fontSize: '10px' },
+              onClick: () => human.accuDrawSlice?.setPlane(p),
+            }, p[0].toUpperCase())
+          ),
+          make('button', { className: 'hu-btn', style: { padding: '2px 5px', fontSize: '10px' }, onClick: () => human.accuDrawSlice?.logic?.switchMode() }, 'Spc'),
+          make('button', { className: 'hu-btn', style: { padding: '2px 5px', fontSize: '10px' }, onClick: () => human.accuDrawSlice?.logic?.handleSmartLock() }, 'L'),
+          make('button', { className: 'hu-btn', style: { padding: '2px 5px', fontSize: '10px' }, onClick: () => { const pt = human.accuDrawSlice?.adapter?.getLastWorldPoint(); if (pt) human.accuDrawSlice.setOrigin(pt); } }, 'G'),
+          make('button', { className: 'hu-btn', style: { padding: '2px 5px', fontSize: '10px' }, onClick: () => human.accuDrawSlice?.adapter?.handleKeyDown?.({ key: 'q', preventDefault() {}, stopPropagation() {} }) }, 'Q'),
+          make('button', { className: 'hu-btn', style: { padding: '2px 5px', fontSize: '10px' }, onClick: () => { human._accuDrawUiVisible = !human._accuDrawUiVisible; human.accuDrawSlice?.setUiVisible(human._accuDrawUiVisible); } }, 'HUD'),
+          make('button', { className: 'hu-btn', style: { padding: '2px 5px', fontSize: '10px', color: '#ff7b72' }, onClick: () => human.accuDrawSlice?.clearElements() }, 'Clr')
+        ]);
+
+        const pullRadVal = make('span', { className: 'hu-val' }, '9.0 cm');
+        const pullRadSlider = make('input', {
+          type: 'range', className: 'hu-slider', min: '0.02', max: '0.25', step: '0.005', value: '0.09',
+          onInput: (e) => {
+            const v = parseFloat(e.target.value);
+            pullRadVal.textContent = `${(v * 100).toFixed(1)} cm`;
+            const cmd = human.accuDrawSlice?.adapter?.commands?.pull;
+            if (cmd) cmd.influenceRadius = v;
+          },
+        });
+        const pullMirrorChk = make('input', {
+          type: 'checkbox', checked: true,
+          onChange: (e) => { const cmd = human.accuDrawSlice?.adapter?.commands?.pull; if (cmd) cmd.mirrorX = e.target.checked; },
+        });
+        const pullNormChk = make('input', {
+          type: 'checkbox', checked: true,
+          onChange: (e) => { const cmd = human.accuDrawSlice?.adapter?.commands?.pull; if (cmd) cmd.autoAlignNormal = e.target.checked; },
+        });
+        const btnCopyLlm = make('button', {
+          className: 'hu-btn active', style: { padding: '3px 6px', fontSize: '10px' },
+          onClick: async () => {
+            const txt = JSON.stringify(human.exportLLMSculptPatch(), null, 2);
+            try { await navigator.clipboard.writeText(txt); btnCopyLlm.textContent = '✓ Copied'; setTimeout(() => this.syncAccuDrawBar(), 1200); } catch (_) {}
+          },
+        }, '📋 LLM (0)');
+        const btnClearPulls = make('button', {
+          className: 'hu-btn', style: { padding: '3px 6px', fontSize: '10px', color: '#ff7b72' },
+          onClick: () => { if (!human.sculptEdits?.length) return; human.history?.pushSnapshot(); human.sculptEdits = []; human._rebuildAndSync(); this.syncAccuDrawBar(); },
+        }, 'Reset Pulls');
+
+        const pullOptsBox = make('div', { style: { display: 'flex', flexDirection: 'column', gap: '4px', paddingTop: '2px', borderTop: '1px solid rgba(255,255,255,0.08)' } },
+          make('div', { className: 'hu-row' }, make('div', { className: 'hu-row-head' }, make('span', 'Sculpt Falloff Radius'), pullRadVal), pullRadSlider),
+          make('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', flexWrap: 'wrap' } },
+            make('label', { className: 'hu-check-row', style: { fontSize: '10.5px' } }, pullMirrorChk, make('span', 'Mirror X')),
+            make('label', { className: 'hu-check-row', style: { fontSize: '10.5px' } }, pullNormChk, make('span', 'Normal')),
+            btnCopyLlm, btnClearPulls
+          )
+        );
+
+        accuBar.append(accuToolRow, accuPlaneRow, pullOptsBox, accuReadout);
+        this.uiRefs.accuBar = accuBar;
+        this.uiRefs.accuToolBtns = accuToolBtns;
+        this.uiRefs.accuReadout = accuReadout;
+        this.uiRefs.pullOptsBox = pullOptsBox;
+        this.uiRefs.btnCopyLlm = btnCopyLlm;
+        root.appendChild(accuBar);
+
+        const poseSection = make('div', { className: 'hu-section' });
+        const shapeSection = make('div', { className: 'hu-section', style: { display: 'none' } });
+        root.append(poseSection, shapeSection);
+
+        const switchMode = (mode) => {
+          this.activeMode = mode;
+          poseSection.style.display = mode === 'pose' ? 'flex' : 'none';
+          shapeSection.style.display = mode === 'shape' ? 'flex' : 'none';
+          btnPoseMode.classList.toggle('active', mode === 'pose');
+          btnShapeMode.classList.toggle('active', mode === 'shape');
+          if (mode === 'shape' && this.activeShapeTab === 'profile') {
+            this.renderProfileSVG();
+            this.renderProfileControls();
           }
+          if (mode === 'shape' && this.activeShapeTab === 'sculpt') {
+            this.renderSculptTab();
+          }
+        };
+        this.uiRefs.switchMode = switchMode;
+        btnPoseMode.addEventListener('click', () => switchMode('pose'));
+        btnShapeMode.addEventListener('click', () => switchMode('shape'));
+
+        if (typeof FBXExplorer !== 'undefined') {
+          const animCard = make('div', { className: 'hu-card', style: { gap: '6px' } });
+          const animSelect = make('select', {
+            className: 'hu-select',
+            style: { flex: '1', minWidth: '0' },
+            onFocus: () => { human.fbxExplorer?.preloadAnimationSources?.(); },
+            onChange: async (e) => {
+              const val = e.target.value;
+              if (!val) {
+                await human.toggleFigureDance?.(false);
+                this.syncFigureBar();
+                return;
+              }
+              if (!human.fbxExplorer) human.fbxExplorer = new FBXExplorer(human);
+              await human.fbxExplorer.playAnimation(val);
+              if (val === 'femaleBot:load') await human.fbxExplorer.preloadAnimationSources();
+              this.syncFigureBar();
+            },
+          });
+
+          const btnPlayPause = make('button', {
+            className: 'hu-btn active',
+            onClick: async () => {
+              if (!human.fbxExplorer) human.fbxExplorer = new FBXExplorer(human);
+              const exp = human.fbxExplorer;
+              if (exp.controlMode !== 'dance') {
+                await exp.playAnimation(animSelect.value || exp._activeAnimId || 'maleBot:0');
+              } else {
+                exp.isPlaying = !exp.isPlaying;
+              }
+              this.syncFigureBar();
+            },
+          }, '▶ Play');
+
+          const btnStopAnim = make('button', {
+            className: 'hu-btn',
+            title: 'Stop animation & return to Pose mode',
+            onClick: async () => {
+              await human.toggleFigureDance?.(false);
+              this.syncFigureBar();
+            },
+          }, '⏹ Pose');
+
+          const btnFreeze = make('button', {
+            className: 'hu-btn',
+            title: 'Freeze current frame into editable Pose',
+            onClick: async () => {
+              const exp = human.fbxExplorer;
+              if (exp && exp.controlMode === 'dance') {
+                exp.retargetToHuman();
+                await exp.setDanceActive(false);
+                human.history?.pushSnapshot();
+                this.syncFigureBar();
+              }
+            },
+          }, '❄ Freeze');
+
+          const animTimeVal = make('span', { className: 'hu-val' }, '0.00 / 0.00s');
+          const animTimeSlider = make('input', {
+            type: 'range', className: 'hu-slider', min: '0', max: '1', step: '0.01', value: '0',
+            onInput: (e) => {
+              const exp = human.fbxExplorer;
+              if (!exp) return;
+              const rec = (exp._animDriverKey && exp._cachedModels.get(exp._animDriverKey)) || exp._cachedModels.get(exp.activeModelKey);
+              if (rec?.mixer) {
+                rec.mixer.setTime(parseFloat(e.target.value));
+                if (exp.controlMode === 'dance') {
+                  exp.retargetToHuman(rec);
+                  if (rec.key !== exp.activeModelKey && exp.displayBody === 'robot' && exp.fbxRoot) {
+                    exp.syncFBXFromHuman();
+                  }
+                }
+                this.syncAnimTimeReadout();
+              }
+            },
+          });
+
+          const animSpeedVal = make('span', { className: 'hu-val' }, '1.00x');
+          const animSpeedSlider = make('input', {
+            type: 'range', className: 'hu-slider', min: '0.10', max: '2.0', step: '0.05', value: '1.0',
+            onInput: (e) => {
+              if (!human.fbxExplorer) human.fbxExplorer = new FBXExplorer(human);
+              human.fbxExplorer.speed = parseFloat(e.target.value);
+              animSpeedVal.textContent = `${human.fbxExplorer.speed.toFixed(2)}x`;
+            },
+          });
+
+          const animControlsBox = make('div', { style: { display: 'none', flexDirection: 'column', gap: '6px' } },
+            make('div', { className: 'hu-row' }, make('div', { className: 'hu-row-head' }, make('span', 'Scrub'), animTimeVal), animTimeSlider),
+            make('div', { className: 'hu-row' }, make('div', { className: 'hu-row-head' }, make('span', 'Speed'), animSpeedVal), animSpeedSlider)
+          );
+
+          animCard.append(
+            make('div', { className: 'hu-row-head' }, make('span', { style: { fontWeight: '600' } }, 'Animations')),
+            make('div', { style: { display: 'flex', gap: '5px', alignItems: 'center' } }, animSelect, btnPlayPause, btnStopAnim, btnFreeze),
+            animControlsBox
+          );
+
+          this.uiRefs.animSelect = animSelect;
+          this.uiRefs.btnPlayPause = btnPlayPause;
+          this.uiRefs.btnStopAnim = btnStopAnim;
+          this.uiRefs.btnFreeze = btnFreeze;
+          this.uiRefs.animControlsBox = animControlsBox;
+          this.uiRefs.animTimeVal = animTimeVal;
+          this.uiRefs.animTimeSlider = animTimeSlider;
+          poseSection.appendChild(animCard);
         }
 
-        const activeSide = this.activeHandSide || 'both';
-        const effHandOpts = typeof HandBuilder !== 'undefined' && typeof HandBuilder.getSideHandOptions === 'function'
-          ? HandBuilder.getSideHandOptions(human.handOptions, activeSide === 'both' ? null : activeSide)
-          : human.handOptions;
+        const presetCard = make('div', { className: 'hu-card', style: { gap: '6px' } },
+          make('div', { className: 'hu-row-head' }, make('span', { style: { fontWeight: '600' } }, 'Pose Presets'))
+        );
+        const presetBar = make('div', { className: 'hu-presets' });
+        this.uiRefs.posePresetBtns = {};
+        for (const [key, info] of Object.entries(HumanPresets.POSE_PRESETS)) {
+          const b = make('button', {
+            className: `hu-btn${key === 'contrapposto' ? ' active' : ''}`,
+            onClick: async () => {
+              if (human.fbxExplorer?.controlMode === 'dance') {
+                await human.toggleFigureDance?.(false);
+              }
+              human.setPosePreset(key);
+              Object.entries(this.uiRefs.posePresetBtns).forEach(([pk, pb]) => {
+                pb.classList.toggle('active', pk === key);
+              });
+              this.syncFigureBar();
+            },
+          }, info.name);
+          this.uiRefs.posePresetBtns[key] = b;
+          presetBar.appendChild(b);
+        }
+        presetCard.appendChild(presetBar);
+        poseSection.appendChild(presetCard);
 
-        for (const [refKey, optObj] of [
-          ['headInputs', human.headOptions],
-          ['torsoInputs', human.torsoOptions],
-          ['handInputs', effHandOpts],
-          ['footInputs', human.footOptions],
-        ]) {
-          const refs = this.uiRefs[refKey];
-          if (refs && optObj) {
-            for (const [k, ref] of Object.entries(refs)) {
-              if (optObj[k] !== undefined) {
-                ref.input.value = String(optObj[k]);
-                ref.valSpan.textContent = ref.fmt(optObj[k]);
+        const jointCard = make('div', { className: 'hu-card' });
+        jointCard.appendChild(
+          make('div', { className: 'hu-hint' }, 'Click any limb in 3D to pose, click again to cycle planes, or Esc to deselect.')
+        );
+
+        const jointSelect = make('select', {
+          className: 'hu-select',
+          onChange: (e) => {
+            if (e.target.value) human.selectJoint(e.target.value);
+            else human.deselectJoint();
+          },
+        });
+        const noneOpt = make('option', { value: '' }, '— Select Joint —');
+        if (!human.selectedJoint) noneOpt.selected = true;
+        jointSelect.appendChild(noneOpt);
+        for (const [jKey, meta] of Object.entries(HumanPresets.JOINT_LIMITS)) {
+          const opt = make('option', { value: jKey }, meta.label);
+          if (jKey === human.selectedJoint) opt.selected = true;
+          jointSelect.appendChild(opt);
+        }
+        this.uiRefs.jointSelect = jointSelect;
+        jointCard.appendChild(jointSelect);
+
+        const axisPillsBox = make('div', { className: 'hu-presets' });
+        this.uiRefs.axisPillsBox = axisPillsBox;
+        jointCard.appendChild(axisPillsBox);
+
+        const jointSlidersBox = make('div', { className: 'hu-section' });
+        this.uiRefs.jointSlidersBox = jointSlidersBox;
+        jointCard.appendChild(jointSlidersBox);
+
+        jointCard.appendChild(
+          make('div', { className: 'hu-presets' },
+            make('button', {
+              className: 'hu-btn',
+              onClick: () => {
+                if (!human.selectedJoint) return;
+                const def = HumanPresets.POSE_PRESETS.neutral.joints[human.selectedJoint];
+                if (def) {
+                  human.history?.pushSnapshot();
+                  human.pose[human.selectedJoint] = { ...def };
+                  human.applyPose();
+                  this.renderSelectedJointSliders();
+                }
+              },
+            }, 'Zero Joint'),
+            make('button', {
+              className: 'hu-btn',
+              onClick: () => {
+                if (!human.selectedJoint) return;
+                const opp = human.selectedJoint.startsWith('left')
+                  ? human.selectedJoint.replace('left', 'right')
+                  : human.selectedJoint.startsWith('right')
+                    ? human.selectedJoint.replace('right', 'left')
+                    : null;
+                if (opp && human.pose[opp]) {
+                  human.history?.pushSnapshot();
+                  human.pose[opp] = { ...human.pose[human.selectedJoint] };
+                  human.applyPose();
+                }
+              },
+            }, 'Mirror Side')
+          )
+        );
+        poseSection.appendChild(jointCard);
+
+        const poseJsonArea = make('textarea', { className: 'hu-textarea' });
+        poseJsonArea.value = human.history ? JSON.stringify(JSON.parse(human.history.capturePoseSnapshot()), null, 2) : '';
+        this.uiRefs.poseJsonArea = poseJsonArea;
+
+        const chartPreviewImg = make('img', {
+          style: {
+            display: 'none', width: '100%', maxHeight: '160px', objectFit: 'contain',
+            borderRadius: '6px', border: '1px solid rgba(255,255,255,0.14)', background: '#0c1017',
+          },
+        });
+        const chartStatus = make('div', { className: 'hu-hint', style: { color: '#7cc4ff' } }, '');
+
+        const btnPoseChart = make('button', {
+          className: 'hu-btn active',
+          onClick: async () => {
+            btnPoseChart.textContent = '⏳ Rendering...';
+            const res = await human.capturePoseChart?.();
+            btnPoseChart.textContent = '📊 Pose Chart';
+            if (res) {
+              chartPreviewImg.src = res.dataUrl;
+              chartPreviewImg.style.display = 'block';
+              chartStatus.textContent = res.copied ? '✓ Copied Pose Chart PNG!' : 'Rendered chart.';
+            }
+          },
+        }, '📊 Pose Chart');
+
+        const btnSavePose = make('button', {
+          className: 'hu-btn',
+          onClick: () => {
+            human.history?.savePoseCheckpoint();
+            btnSavePose.textContent = '✓ Saved';
+            setTimeout(() => { btnSavePose.textContent = 'Save Pose'; }, 1000);
+          },
+        }, 'Save Pose');
+
+        poseSection.appendChild(
+          make('details', { className: 'hu-more' },
+            make('summary', 'Pose Chart, Save & JSON'),
+            make('div', { className: 'hu-more-body' },
+              make('div', { className: 'hu-presets' },
+                btnPoseChart,
+                make('button', {
+                  className: 'hu-btn',
+                  onClick: async () => {
+                    const txt = JSON.stringify(human.exportLLMPoseBrief(), null, 2);
+                    poseJsonArea.value = txt;
+                    try { await navigator.clipboard.writeText(txt); chartStatus.textContent = '✓ Copied Brief JSON!'; } catch (_) {}
+                  },
+                }, '🤖 Brief JSON'),
+                btnSavePose,
+                make('button', { className: 'hu-btn', onClick: () => human.history?.revertPoseCheckpoint() }, 'Revert Pose'),
+                make('button', {
+                  className: 'hu-btn',
+                  onClick: () => {
+                    try {
+                      const parsed = JSON.parse(poseJsonArea.value);
+                      human.history?.pushSnapshot();
+                      if (!human.history?.applyPoseSnapshot(parsed)) alert('Invalid pose data.');
+                    } catch (err) { alert('Invalid Pose JSON: ' + err.message); }
+                  },
+                }, 'Import')
+              ),
+              chartStatus, chartPreviewImg, poseJsonArea
+            )
+          )
+        );
+
+        this.syncAxisPills();
+        this.renderSelectedJointSliders();
+
+        const shapeTabBar = make('div', { className: 'hu-tabs' });
+        const shapeTabContents = {
+          sculpt: make('div', { className: 'hu-section' }),
+          proportions: make('div', { className: 'hu-section', style: { display: 'none' } }),
+          profile: make('div', { className: 'hu-section', style: { display: 'none' } }),
+          look: make('div', { className: 'hu-section', style: { display: 'none' } }),
+        };
+        this.uiRefs.tabContents = shapeTabContents;
+        this.activeShapeTab = 'sculpt';
+
+        const shapeTabButtons = {};
+        const switchShapeTab = (tabKey) => {
+          this.activeShapeTab = tabKey;
+          for (const [k, el] of Object.entries(shapeTabContents)) {
+            el.style.display = k === tabKey ? 'flex' : 'none';
+            shapeTabButtons[k].classList.toggle('active', k === tabKey);
+          }
+          if (tabKey === 'profile') {
+            this.renderProfileSVG();
+            this.renderProfileControls();
+          }
+          if (tabKey === 'sculpt') this.renderSculptTab();
+        };
+        this.uiRefs.switchTab = (tabKey) => {
+          switchMode('shape');
+          switchShapeTab(tabKey);
+        };
+
+        [['sculpt', 'Sculpt'], ['proportions', 'Lengths'], ['profile', 'Profile'], ['look', 'Look']].forEach(([key, label]) => {
+          const tb = make('button', {
+            className: `hu-tab${key === 'sculpt' ? ' active' : ''}`,
+            onClick: () => switchShapeTab(key),
+          }, label);
+          shapeTabButtons[key] = tb;
+          shapeTabBar.appendChild(tb);
+        });
+
+        shapeSection.append(shapeTabBar, shapeTabContents.sculpt, shapeTabContents.proportions, shapeTabContents.profile, shapeTabContents.look);
+
+        this.activeSculptTarget = 'torso';
+        const sculptBox = make('div', { className: 'hu-section' });
+        this.uiRefs.sculptBox = sculptBox;
+        shapeTabContents.sculpt.appendChild(sculptBox);
+        this.renderSculptTab();
+
+        const fmtHeight = (m) => {
+          const totalIn = Math.round(m * 39.3701);
+          return `${m.toFixed(2)} m (${Math.floor(totalIn / 12)}'${totalIn % 12}")`;
+        };
+        const curHeightM = 1.72 * (human.transformOptions.scale || 1);
+        const heightVal = make('span', { className: 'hu-val' }, fmtHeight(curHeightM));
+        const heightInput = make('input', {
+          type: 'range', className: 'hu-slider', min: '1.10', max: '2.20', step: '0.01', value: String(curHeightM.toFixed(2)),
+          onPointerdown: () => { this._sliderPreSnap = human.history?.captureSnapshot(); },
+          onChange: () => { if (this._sliderPreSnap) { human.history?.pushSnapshot(this._sliderPreSnap); this._sliderPreSnap = null; } },
+          onInput: (e) => {
+            const hm = parseFloat(e.target.value);
+            heightVal.textContent = fmtHeight(hm);
+            human.setTransform({ scale: hm / 1.72 });
+          },
+        });
+        this.uiRefs.heightControl = { input: heightInput, valSpan: heightVal, fmt: fmtHeight };
+        shapeTabContents.proportions.appendChild(
+          make('div', { className: 'hu-card', style: { gap: '4px' } },
+            make('div', { className: 'hu-row-head' }, make('span', 'Figure Height / Size'), heightVal),
+            heightInput
+          )
+        );
+
+        const propFields = [
+          ['pelvisWidth', 'Pelvis Width', 0.10, 0.36, 0.005],
+          ['lumbarLength', 'Lumbar Spine Length', 0.08, 0.30, 0.005],
+          ['thoraxLength', 'Thorax Length', 0.14, 0.42, 0.005],
+          ['shoulderWidth', 'Shoulder Span', 0.20, 0.56, 0.005],
+          ['neckLength', 'Neck Length', 0.04, 0.22, 0.005],
+          ['headHeight', 'Head Length', 0.14, 0.32, 0.005],
+          ['upperArmLength', 'Upper Arm', 0.15, 0.48, 0.005],
+          ['forearmLength', 'Forearm', 0.14, 0.44, 0.005],
+          ['handLength', 'Hand Length', 0.08, 0.28, 0.005],
+          ['thighLength', 'Thigh', 0.22, 0.65, 0.005],
+          ['shinLength', 'Shin', 0.22, 0.65, 0.005],
+          ['footLength', 'Foot Length', 0.12, 0.36, 0.005],
+        ];
+
+        this.uiRefs.propInputs = {};
+        for (const [key, label, min, max, step] of propFields) {
+          const valSpan = make('span', { className: 'hu-val' }, `${human.proportions[key].toFixed(3)} m`);
+          const input = make('input', {
+            type: 'range', className: 'hu-slider', min: String(min), max: String(max), step: String(step), value: String(human.proportions[key]),
+            onPointerdown: () => { this._sliderPreSnap = human.history?.captureSnapshot(); },
+            onChange: () => { if (this._sliderPreSnap) { human.history?.pushSnapshot(this._sliderPreSnap); this._sliderPreSnap = null; } },
+            onInput: (e) => {
+              const val = parseFloat(e.target.value);
+              valSpan.textContent = `${val.toFixed(3)} m`;
+              human.setProportions({ [key]: val });
+            },
+          });
+          this.uiRefs.propInputs[key] = { input, valSpan };
+          shapeTabContents.proportions.appendChild(
+            make('div', { className: 'hu-row' }, make('div', { className: 'hu-row-head' }, make('span', label), valSpan), input)
+          );
+        }
+
+        shapeTabContents.proportions.appendChild(
+          make('div', { className: 'hu-presets' },
+            make('button', {
+              className: 'hu-btn',
+              onClick: () => {
+                human.history?.pushSnapshot();
+                human.setTransform({ scale: 1.0 });
+                human.setProportions({ ...HumanPresets.DEFAULT_PROPORTIONS });
+              },
+            }, 'Reset Lengths & Size')
+          )
+        );
+
+        const secSelect = make('select', {
+          className: 'hu-select',
+          onChange: (e) => {
+            human.selectedSection = e.target.value;
+            this.renderProfileSVG();
+            this.renderProfileControls();
+          },
+        });
+        for (const [sKey, sVal] of Object.entries(human.sectionProfiles)) {
+          const opt = make('option', { value: sKey }, sVal.label);
+          if (sKey === human.selectedSection) opt.selected = true;
+          secSelect.appendChild(opt);
+        }
+        this.uiRefs.secSelect = secSelect;
+        shapeTabContents.profile.appendChild(secSelect);
+
+        const dirBar = make('div', { className: 'hu-dir-bar' });
+        this.uiRefs.dirButtons = {};
+        [['outer', 'Outer'], ['inner', 'Inner'], ['front', 'Front'], ['back', 'Back'], ['all', 'All 4']].forEach(([dKey, dLabel]) => {
+          const btn = make('button', {
+            className: `hu-btn${human.selectedDirection === dKey ? ' active' : ''}`,
+            onClick: () => {
+              human.selectedDirection = dKey;
+              for (const [k, b] of Object.entries(this.uiRefs.dirButtons)) b.classList.toggle('active', k === dKey);
+              this.renderProfileSVG();
+              this.renderProfileControls();
+            },
+          }, dLabel);
+          this.uiRefs.dirButtons[dKey] = btn;
+          dirBar.appendChild(btn);
+        });
+        shapeTabContents.profile.appendChild(dirBar);
+
+        const svgWrap = make('div', { className: 'hu-svg-box' });
+        this.uiRefs.profileSvgWrap = svgWrap;
+        shapeTabContents.profile.appendChild(svgWrap);
+        shapeTabContents.profile.appendChild(make('div', { className: 'hu-hint' }, 'Green = Bezier handles, Orange = Knots, Blue = Pivots.'));
+        const profileControlsBox = make('div', { className: 'hu-section' });
+        this.uiRefs.profileControlsBox = profileControlsBox;
+        shapeTabContents.profile.appendChild(profileControlsBox);
+
+        this.renderProfileSVG();
+        this.renderProfileControls();
+
+        this.uiRefs.lookInputs = { sliders: {}, checkboxes: {}, swatches: {} };
+        const lookSlidersCard = make('div', { className: 'hu-card' });
+        const addShapeSlider = (key, label, min, max, step, fmt) => {
+          const valSpan = make('span', { className: 'hu-val' }, fmt(human.shapeOptions[key]));
+          const input = make('input', {
+            type: 'range', className: 'hu-slider', min: String(min), max: String(max), step: String(step), value: String(human.shapeOptions[key]),
+            onPointerdown: () => { this._lookPreSnap = human.history?.captureSnapshot(); },
+            onChange: () => { if (this._lookPreSnap) { human.history?.pushSnapshot(this._lookPreSnap); this._lookPreSnap = null; } },
+            onInput: (e) => {
+              const v = parseFloat(e.target.value);
+              human.shapeOptions[key] = v;
+              valSpan.textContent = fmt(v);
+              human._buildSkeleton();
+              human.applyPose();
+            },
+          });
+          this.uiRefs.lookInputs.sliders[key] = { input, valSpan, fmt };
+          lookSlidersCard.appendChild(make('div', { className: 'hu-row' }, make('div', { className: 'hu-row-head' }, make('span', label), valSpan), input));
+        };
+        addShapeSlider('squareness', 'Global Squareness', 0, 1, 0.02, (v) => v.toFixed(2));
+        addShapeSlider('jointScale', 'Joint Sphere Scale', 0.4, 1.4, 0.04, (v) => `${v.toFixed(2)}x`);
+        shapeTabContents.look.appendChild(lookSlidersCard);
+
+        const matCard = make('div', { className: 'hu-card' }, make('div', { className: 'hu-row-head' }, make('span', 'Studio Material')));
+        const swatchGrid = make('div', { className: 'hu-swatches' });
+        for (const [mKey, mVal] of Object.entries(HumanPresets.MATERIAL_PRESETS)) {
+          const hexStr = `#${mVal.limbColor.toString(16).padStart(6, '0')}`;
+          const sw = make('button', {
+            className: `hu-swatch${mKey === human.shapeOptions.materialPreset ? ' active' : ''}`,
+            onClick: () => {
+              human.history?.pushSnapshot();
+              human.shapeOptions.materialPreset = mKey;
+              human._updateMaterials();
+              Object.entries(this.uiRefs.lookInputs.swatches).forEach(([k, el]) => el.classList.toggle('active', k === mKey));
+            },
+          }, make('span', { className: 'hu-swatch-dot', style: { background: hexStr } }), make('span', mVal.name));
+          this.uiRefs.lookInputs.swatches[mKey] = sw;
+          swatchGrid.appendChild(sw);
+        }
+        matCard.appendChild(swatchGrid);
+        shapeTabContents.look.appendChild(matCard);
+
+        const checksCard = make('div', { className: 'hu-card' });
+        const addCheckbox = (key, label, onToggle) => {
+          const cb = make('input', {
+            type: 'checkbox', checked: human.shapeOptions[key],
+            onChange: (e) => { human.history?.pushSnapshot(); human.shapeOptions[key] = e.target.checked; onToggle(e.target.checked); },
+          });
+          this.uiRefs.lookInputs.checkboxes[key] = cb;
+          checksCard.appendChild(make('label', { className: 'hu-check-row' }, cb, make('span', label)));
+        };
+        addCheckbox('unifiedTorso', 'Seamless Single-Piece Torso', () => { human._buildSkeleton(); human.applyPose(); });
+        addCheckbox('highlightSelectedLimb', 'Highlight Selected Limb', () => human._refreshSelectedVisuals());
+        addCheckbox('showGizmo', 'Show 3D Rotation Gizmo', () => human.gizmo?.refresh());
+        addCheckbox('showJointSpheres', 'Show Joint Spheres', () => human._refreshSelectedVisuals());
+        addCheckbox('distinctJoints', 'Distinct Joint Material', () => human._updateMaterials());
+        addCheckbox('showAxes', 'Show All Joint Axes', () => human._refreshSelectedVisuals());
+        addCheckbox('groundSnap', 'Snap Foot to Floor (y = 0)', () => human.applyPose());
+        addCheckbox('wireframeCage', 'Wireframe Cage', () => human._updateMaterials());
+        addCheckbox('wireframe', 'Wireframe Only', () => human._updateMaterials());
+        shapeTabContents.look.appendChild(checksCard);
+
+        const shapeJsonArea = make('textarea', { className: 'hu-textarea' });
+        shapeJsonArea.value = human.history ? JSON.stringify(JSON.parse(human.history.captureShapeSnapshot()), null, 2) : '';
+        this.uiRefs.shapeJsonArea = shapeJsonArea;
+        const btnSaveShape = make('button', {
+          className: 'hu-btn',
+          onClick: () => {
+            human.history?.saveShapeCheckpoint();
+            btnSaveShape.textContent = '✓ Saved';
+            setTimeout(() => { btnSaveShape.textContent = 'Save Shape'; }, 1000);
+          },
+        }, 'Save Shape');
+        shapeSection.appendChild(
+          make('details', { className: 'hu-more' },
+            make('summary', 'Save, Revert & Figure JSON'),
+            make('div', { className: 'hu-more-body' },
+              make('div', { className: 'hu-presets' },
+                btnSaveShape,
+                make('button', { className: 'hu-btn', onClick: () => human.history?.revertShapeCheckpoint() }, 'Revert Shape'),
+                make('button', {
+                  className: 'hu-btn',
+                  onClick: () => { if (human.history) shapeJsonArea.value = JSON.stringify(JSON.parse(human.history.captureShapeSnapshot()), null, 2); },
+                }, 'Export'),
+                make('button', {
+                  className: 'hu-btn',
+                  onClick: () => {
+                    try {
+                      const parsed = JSON.parse(shapeJsonArea.value);
+                      human.history?.pushSnapshot();
+                      if (!human.history?.applyShapeSnapshot(parsed)) alert('Invalid figure JSON.');
+                    } catch (err) { alert('Invalid Shape JSON: ' + err.message); }
+                  },
+                }, 'Import')
+              ),
+              shapeJsonArea
+            )
+          )
+        );
+
+        const isEmbedded = !human._ownsLoader;
+        const pos = isEmbedded ? [Math.max(280, window.innerWidth - 375), 56] : [18, 18];
+
+        this.dialog = UITools.makeDialog({
+          title: isEmbedded ? 'Human Pose & Sculpt' : 'Human Studio',
+          content: root,
+          width: '360px',
+          height: isEmbedded ? '600px' : '680px',
+          position: pos,
+          allowMaximize: false,
+          allowTransparency: true,
+          stateId: isEmbedded ? 'human_embedded_editor' : 'human_skeleton_inspector',
+        });
+
+        this.syncHistoryButtons();
+        this.syncAccuDrawBar();
+        this.syncFigureBar();
+        return this.dialog;
+      }
+
+  renderSelectedJointSliders() {
+          const box = this.uiRefs.jointSlidersBox;
+          if (!box) return;
+          box.innerHTML = '';
+
+          const human = this.human;
+          const make = globalThis.makeElement;
+          if (!human.selectedJoint) {
+            box.appendChild(
+              make('div', { className: 'hu-hint' }, 'No joint selected. Click any limb in 3D or pick a joint above.')
+            );
+            this.renderHandPoseCard?.();
+            return;
+          }
+
+          const isIKLimbEnd = ['leftWrist', 'rightWrist', 'leftAnkle', 'rightAnkle'].includes(human.selectedJoint);
+          if (isIKLimbEnd) {
+            const ikRow = make('div', {
+              style: { display: 'flex', gap: '5px', alignItems: 'center', marginBottom: '4px' }
+            },
+              make('button', {
+                className: `hu-btn${human.ikEnabled !== false ? ' active' : ''}`,
+                style: { flex: '1' },
+                title: 'Drag hand or foot in 3D to bend 2 parent joints automatically',
+                onClick: () => {
+                  human.ikEnabled = human.ikEnabled === false;
+                  human.gizmo?.refresh();
+                  this.renderSelectedJointSliders();
+                },
+              }, human.ikEnabled !== false ? '🧲 2-Bone IK Drag: ON' : '🧲 2-Bone IK Drag: OFF'),
+              human.ikEnabled !== false ? make('button', {
+                className: 'hu-btn',
+                title: 'Switch AccuDraw IK drag mode between Plane-Flipper and Smart Axis Gesture',
+                onClick: () => {
+                  human.ikDragMode = human.ikDragMode === 'axisGesture' ? 'planeFlip' : 'axisGesture';
+                  human.gizmo?.refresh();
+                  this.renderSelectedJointSliders();
+                },
+              }, human.ikDragMode === 'axisGesture' ? '📐 Axis' : '📐 Plane') : null
+            );
+            box.appendChild(ikRow);
+          }
+
+          const meta = HumanPresets.JOINT_LIMITS[human.selectedJoint];
+          const current = human.pose[human.selectedJoint];
+          if (!meta || !current) return;
+
+          this.uiRefs.activeJointSliders = {};
+
+          for (const axis of meta.axes) {
+            const val = current[axis.key] !== undefined ? current[axis.key] : 0;
+            const valSpan = make('span', { className: 'hu-val' }, `${Math.round(val)}°`);
+            const slider = make('input', {
+              type: 'range',
+              className: 'hu-slider',
+              min: String(axis.min),
+              max: String(axis.max),
+              step: '1',
+              value: String(val),
+              onPointerdown: () => { this._jointSliderPreSnap = human.history?.captureSnapshot(); },
+              onChange: () => {
+                if (this._jointSliderPreSnap) {
+                  human.history?.pushSnapshot(this._jointSliderPreSnap);
+                  this._jointSliderPreSnap = null;
+                }
+              },
+              onInput: (e) => {
+                const deg = parseFloat(e.target.value);
+                current[axis.key] = deg;
+                valSpan.textContent = `${Math.round(deg)}°`;
+                human.applyPose();
+              },
+            });
+            this.uiRefs.activeJointSliders[axis.key] = { slider, valSpan };
+
+            box.appendChild(
+              make('div', { className: 'hu-row' },
+                make('div', { className: 'hu-row-head' }, make('span', axis.label), valSpan),
+                slider
+              )
+            );
+          }
+
+          this.renderHandPoseCard?.();
+        }
+  syncValues() {
+          const human = this.human;
+          if (this.uiRefs.jointSelect) {
+            this.uiRefs.jointSelect.value = human.selectedJoint || '';
+          }
+          if (this.uiRefs.heightControl) {
+            const hm = 1.72 * (human.transformOptions.scale || 1);
+            this.uiRefs.heightControl.input.value = String(hm.toFixed(2));
+            this.uiRefs.heightControl.valSpan.textContent = this.uiRefs.heightControl.fmt(hm);
+          }
+          if (this.uiRefs.propInputs) {
+            for (const [k, ref] of Object.entries(this.uiRefs.propInputs)) {
+              if (human.proportions[k] !== undefined) {
+                ref.input.value = String(human.proportions[k]);
+                ref.valSpan.textContent = `${human.proportions[k].toFixed(3)} m`;
               }
             }
           }
-        }
-        if (this.uiRefs.handWristTwist && human.pose) {
-          const tw = activeSide === 'right'
-            ? (human.pose.rightWrist?.twist || 0)
-            : (human.pose.leftWrist?.twist || 0);
-          this.uiRefs.handWristTwist.input.value = String(tw);
-          this.uiRefs.handWristTwist.valSpan.textContent = `${Math.round(tw)}°`;
-        }
-        if (this.uiRefs.fingerCurlInputs && effHandOpts) {
-          const curls = effHandOpts.fingerCurls || {};
-          for (const [fKey, ref] of Object.entries(this.uiRefs.fingerCurlInputs)) {
-            const fallback = fKey === 'thumb' ? effHandOpts.thumbCurl : effHandOpts.fingerCurl;
-            const val = curls[fKey] !== null && curls[fKey] !== undefined ? curls[fKey] : fallback;
-            if (val !== undefined) {
-              ref.input.value = String(val);
-              ref.valSpan.textContent = val.toFixed(2);
+
+          const activeSide = this.activeHandSide || 'both';
+          const effHandOpts = typeof HandBuilder !== 'undefined' && typeof HandBuilder.getSideHandOptions === 'function'
+            ? HandBuilder.getSideHandOptions(human.handOptions, activeSide === 'both' ? null : activeSide)
+            : human.handOptions;
+
+          for (const [refKey, optObj] of [
+            ['headInputs', human.headOptions],
+            ['torsoInputs', human.torsoOptions],
+            ['handInputs', effHandOpts],
+            ['footInputs', human.footOptions],
+          ]) {
+            const refs = this.uiRefs[refKey];
+            if (refs && optObj) {
+              for (const [k, ref] of Object.entries(refs)) {
+                if (optObj[k] !== undefined) {
+                  ref.input.value = String(optObj[k]);
+                  ref.valSpan.textContent = ref.fmt(optObj[k]);
+                }
+              }
             }
           }
-        }
-        if (this.uiRefs.lookInputs) {
-          for (const [k, ref] of Object.entries(this.uiRefs.lookInputs.sliders)) {
-            if (human.shapeOptions[k] !== undefined) {
-              ref.input.value = String(human.shapeOptions[k]);
-              ref.valSpan.textContent = ref.fmt(human.shapeOptions[k]);
+          if (this.uiRefs.handWristTwist && human.pose) {
+            const tw = activeSide === 'right'
+              ? (human.pose.rightWrist?.twist || 0)
+              : (human.pose.leftWrist?.twist || 0);
+            this.uiRefs.handWristTwist.input.value = String(tw);
+            this.uiRefs.handWristTwist.valSpan.textContent = `${Math.round(tw)}°`;
+          }
+          if (this.uiRefs.fingerCurlInputs && effHandOpts) {
+            const curls = effHandOpts.fingerCurls || {};
+            for (const [fKey, ref] of Object.entries(this.uiRefs.fingerCurlInputs)) {
+              const fallback = fKey === 'thumb' ? effHandOpts.thumbCurl : effHandOpts.fingerCurl;
+              const val = curls[fKey] !== null && curls[fKey] !== undefined ? curls[fKey] : fallback;
+              if (val !== undefined) {
+                ref.input.value = String(val);
+                ref.valSpan.textContent = val.toFixed(2);
+              }
             }
           }
-          for (const [k, cb] of Object.entries(this.uiRefs.lookInputs.checkboxes)) {
-            cb.checked = Boolean(human.shapeOptions[k]);
+          if (this.uiRefs.motionHandInputs) {
+            for (const ref of Object.values(this.uiRefs.motionHandInputs)) {
+              const v = ref.getValFn();
+              ref.input.value = String(v);
+              ref.valSpan.textContent = v.toFixed(2);
+            }
           }
-          for (const [k, el] of Object.entries(this.uiRefs.lookInputs.swatches)) {
-            el.classList.toggle('active', k === human.shapeOptions.materialPreset);
+          if (this.uiRefs.motionFingerInputs) {
+            for (const ref of Object.values(this.uiRefs.motionFingerInputs)) {
+              const v = ref.getValFn();
+              ref.input.value = String(v);
+              ref.valSpan.textContent = v.toFixed(2);
+            }
           }
+          if (this.uiRefs.lookInputs) {
+            for (const [k, ref] of Object.entries(this.uiRefs.lookInputs.sliders)) {
+              if (human.shapeOptions[k] !== undefined) {
+                ref.input.value = String(human.shapeOptions[k]);
+                ref.valSpan.textContent = ref.fmt(human.shapeOptions[k]);
+              }
+            }
+            for (const [k, cb] of Object.entries(this.uiRefs.lookInputs.checkboxes)) {
+              cb.checked = Boolean(human.shapeOptions[k]);
+            }
+            for (const [k, el] of Object.entries(this.uiRefs.lookInputs.swatches)) {
+              el.classList.toggle('active', k === human.shapeOptions.materialPreset);
+            }
+          }
+          if (this.uiRefs.poseJsonArea && human.history) {
+            this.uiRefs.poseJsonArea.value = JSON.stringify(JSON.parse(human.history.capturePoseSnapshot()), null, 2);
+          }
+          if (this.uiRefs.shapeJsonArea && human.history) {
+            this.uiRefs.shapeJsonArea.value = JSON.stringify(JSON.parse(human.history.captureShapeSnapshot()), null, 2);
+          }
+          this.syncAxisPills();
+          this.syncHistoryButtons();
+          this.renderSelectedJointSliders();
         }
-        if (this.uiRefs.poseJsonArea && human.history) {
-          this.uiRefs.poseJsonArea.value = JSON.stringify(JSON.parse(human.history.capturePoseSnapshot()), null, 2);
-        }
-        if (this.uiRefs.shapeJsonArea && human.history) {
-          this.uiRefs.shapeJsonArea.value = JSON.stringify(JSON.parse(human.history.captureShapeSnapshot()), null, 2);
-        }
-        this.syncAxisPills();
-        this.syncHistoryButtons();
-        this.renderSelectedJointSliders();
-      }
   renderProfileSVG() {
         const wrap = this.uiRefs.profileSvgWrap;
         if (!wrap) return;
@@ -2180,37 +2241,528 @@ class HumanUI {
     }
 
   syncFigureBar() {
-      const human = this.human;
-      const activeFig = human.figureModel || 'sculpted';
-      if (this.uiRefs.figBtns) {
-        for (const [k, b] of Object.entries(this.uiRefs.figBtns)) {
-          b.classList.toggle('active', k === activeFig);
+        const human = this.human;
+        const activeFig = human.figureModel || 'sculpted';
+        const isSculpted = activeFig === 'sculpted';
+
+        if (this.uiRefs.figBtns) {
+          for (const [k, b] of Object.entries(this.uiRefs.figBtns)) {
+            b.classList.toggle('active', k === activeFig);
+          }
         }
-      }
-      const exp = human.fbxExplorer;
-      const isDancing = Boolean(exp && exp.controlMode === 'dance');
-      if (this.uiRefs.btnDance) {
-        this.uiRefs.btnDance.classList.toggle('active', isDancing);
-        this.uiRefs.btnDance.textContent = isDancing ? '⏸' : '💃';
-        this.uiRefs.btnDance.title = isDancing ? 'Stop animation & return to Posing' : 'Animate active figure';
-      }
-      const sel = this.uiRefs.figClipSelect;
-      if (sel) {
-        if (exp && exp.clips && exp.clips.length > 1 && activeFig !== 'sculpted') {
-          sel.style.display = 'block';
+
+        if (this.uiRefs.btnShapeMode) {
+          this.uiRefs.btnShapeMode.style.display = isSculpted ? '' : 'none';
+          if (!isSculpted && this.activeMode === 'shape') {
+            this.uiRefs.switchMode?.('pose');
+          }
+        }
+
+        const exp = human.fbxExplorer;
+        const colorGroups = (!isSculpted && exp?.getColorGroups) ? exp.getColorGroups() : [];
+        if (this.uiRefs.btnColors) {
+          this.uiRefs.btnColors.style.display = (!isSculpted && colorGroups.length > 0) ? '' : 'none';
+        }
+        if (this.uiRefs.btnExport) {
+          this.uiRefs.btnExport.style.display = !isSculpted ? '' : 'none';
+        }
+        if (this.uiRefs.modelActionsRow) {
+          this.uiRefs.modelActionsRow.style.display = !isSculpted ? 'flex' : 'none';
+        }
+
+        const sel = this.uiRefs.animSelect;
+        if (sel) {
+          const catalog = exp?.getAnimationCatalog ? exp.getAnimationCatalog() : [
+            { id: 'maleBot:0', label: 'Samba Dance' },
+            { id: 'femaleBot:load', label: 'Load Mixamo Clips (Walk / Run / Idle...)' },
+          ];
           sel.innerHTML = '';
-          exp.clips.forEach((c, idx) => {
+          for (const item of catalog) {
             const opt = document.createElement('option');
-            opt.value = String(idx);
-            opt.textContent = `Clip: ${c.name || `Clip ${idx + 1}`} (${c.duration.toFixed(1)}s)`;
-            if (idx === exp.activeClipIdx) opt.selected = true;
+            opt.value = item.id;
+            opt.textContent = item.duration ? `${item.label} (${item.duration.toFixed(1)}s)` : item.label;
+            if (exp?._activeAnimId === item.id) opt.selected = true;
             sel.appendChild(opt);
-          });
-        } else {
-          sel.style.display = 'none';
+          }
+        }
+
+        const isDancing = Boolean(exp && exp.controlMode === 'dance');
+        if (this.uiRefs.btnPlayPause) {
+          this.uiRefs.btnPlayPause.classList.toggle('active', isDancing && exp.isPlaying);
+          this.uiRefs.btnPlayPause.textContent = (isDancing && exp.isPlaying) ? '⏸ Pause' : '▶ Play';
+        }
+        if (this.uiRefs.btnStopAnim) {
+          this.uiRefs.btnStopAnim.style.display = isDancing ? '' : 'none';
+        }
+        if (this.uiRefs.btnFreeze) {
+          this.uiRefs.btnFreeze.style.display = isDancing ? '' : 'none';
+        }
+        if (this.uiRefs.animControlsBox) {
+          this.uiRefs.animControlsBox.style.display = isDancing ? 'flex' : 'none';
+        }
+        if (isDancing) {
+          this.syncAnimTimeReadout();
         }
       }
-    }
+
+  syncAnimTimeReadout() {
+        const exp = this.human?.fbxExplorer;
+        if (!exp || !this.uiRefs.animTimeSlider || !this.uiRefs.animTimeVal) return;
+        const rec = (exp._animDriverKey && exp._cachedModels.get(exp._animDriverKey)) || exp._cachedModels.get(exp.activeModelKey);
+        const clip = rec?.clips?.[rec.activeClipIdx];
+        const action = rec?.activeAction;
+        if (!clip || !action) return;
+        const dur = Math.max(1e-4, clip.duration);
+        const cur = ((action.time % dur) + dur) % dur;
+        this.uiRefs.animTimeSlider.max = String(dur);
+        this.uiRefs.animTimeSlider.value = String(cur);
+        this.uiRefs.animTimeVal.textContent = `${cur.toFixed(2)} / ${dur.toFixed(2)}s`;
+      }
+
+  attachCustomColorPicker(pickerFactoryFn) {
+        this._customColorPickerFactory = typeof pickerFactoryFn === 'function' ? pickerFactoryFn : null;
+      }
+
+  async openColorEditor() {
+        const exp = this.human?.fbxExplorer;
+        const make = globalThis.makeElement;
+        if (!exp || !make || typeof UITools === 'undefined') return null;
+
+        if (this._colorDialog?.element) {
+          this._colorDialog.element.style.display = 'flex';
+          this._colorDialog.bringToFront?.();
+          this._renderColorEditorBody?.();
+          return this._colorDialog;
+        }
+
+        const root = make('div', { className: 'hu-panel' });
+        const body = make('div', { className: 'hu-section' });
+        root.appendChild(body);
+
+        const picker = await this._ensureColorPickerLoaded().catch(() => null);
+
+        const renderBody = () => {
+          body.innerHTML = '';
+          const groups = exp.getColorGroups();
+          if (groups.length === 0) {
+            body.appendChild(make('div', { className: 'hu-hint' }, 'Switch to a robot model to edit its two main colors.'));
+            return;
+          }
+
+          body.appendChild(
+            make('div', { className: 'hu-hint' }, 'Click either color swatch to open the Hue Ring & Triangle Color Picker.')
+          );
+
+          groups.forEach((grp, idx) => {
+            const hexLabel = make('span', { className: 'hu-val' }, grp.hex.toUpperCase());
+            const swatch = make('button', {
+              className: 'hu-btn',
+              style: {
+                width: '44px',
+                height: '30px',
+                padding: '0',
+                borderRadius: '7px',
+                background: grp.hex,
+                border: '2px solid rgba(255,255,255,0.5)',
+                cursor: 'pointer',
+              },
+              title: `Click to pick ${grp.label}`,
+              onClick: async (e) => {
+                e.stopPropagation();
+                const activePicker = picker || await this._ensureColorPickerLoaded().catch(() => null);
+                if (activePicker && typeof activePicker.openSmartPicker === 'function') {
+                  const curHex = exp.getColorGroups()[idx]?.hex || grp.hex;
+                  activePicker.openSmartPicker(swatch, curHex, (nextColorStr) => {
+                    exp.setGroupColor(idx, nextColorStr);
+                    const updatedHex = exp.getColorGroups()[idx]?.hex || nextColorStr;
+                    swatch.style.background = updatedHex;
+                    hexLabel.textContent = updatedHex.toUpperCase();
+                  });
+                }
+              },
+            });
+
+            const card = make('div', { className: 'hu-card' },
+              make('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' } },
+                make('div', { style: { display: 'flex', flexDirection: 'column', gap: '2px' } },
+                  make('span', { style: { fontWeight: '600' } }, grp.label),
+                  make('span', { className: 'hu-hint' }, `${grp.materials.length} material(s) • ${grp.triCount.toLocaleString()} tris`)
+                ),
+                make('div', { style: { display: 'flex', alignItems: 'center', gap: '8px' } },
+                  hexLabel,
+                  swatch
+                )
+              )
+            );
+            body.appendChild(card);
+          });
+
+          body.appendChild(
+            make('div', { className: 'hu-presets' },
+              make('button', {
+                className: 'hu-btn',
+                onClick: () => {
+                  exp.resetColors();
+                  renderBody();
+                },
+              }, 'Reset Original Colors')
+            )
+          );
+        };
+
+        this._renderColorEditorBody = renderBody;
+        renderBody();
+
+        this._colorDialog = UITools.makeDialog({
+          title: 'Robot Colors',
+          content: root,
+          width: '300px',
+          height: 'auto',
+          position: [390, 80],
+          allowMaximize: false,
+          allowTransparency: true,
+          stateId: 'human_robot_colors',
+          onClose: () => { this._colorDialog = null; },
+        });
+        return this._colorDialog;
+      }
+  openExportDialog() {
+        const exp = this.human?.fbxExplorer;
+        const make = globalThis.makeElement;
+        if (!exp || !make || typeof UITools === 'undefined') return null;
+
+        if (this._exportDialog?.element) {
+          this._exportDialog.element.style.display = 'flex';
+          this._exportDialog.bringToFront?.();
+          return this._exportDialog;
+        }
+
+        const status = make('div', { className: 'hu-hint', style: { color: '#7cc4ff' } },
+          'Export the active model as a meter-scale .glb file.'
+        );
+        const root = make('div', { className: 'hu-panel' },
+          status,
+          make('div', { className: 'hu-card' },
+            make('button', {
+              className: 'hu-btn active',
+              onClick: async () => {
+                status.textContent = 'Exporting .glb...';
+                const ok = await exp.exportAsGLB(false);
+                status.textContent = ok ? '✓ Exported .glb!' : 'Export failed.';
+              },
+            }, '💾 Export Model (.glb)'),
+            make('button', {
+              className: 'hu-btn',
+              onClick: async () => {
+                status.textContent = 'Exporting model + animation .glb...';
+                const ok = await exp.exportAsGLB(true);
+                status.textContent = ok ? '✓ Exported .glb with animation!' : 'Export failed (no native clips on model).';
+              },
+            }, '💾 Export Model + Animation (.glb)')
+          )
+        );
+
+        this._exportDialog = UITools.makeDialog({
+          title: 'Export Model',
+          content: root,
+          width: '280px',
+          height: 'auto',
+          position: [390, 260],
+          allowMaximize: false,
+          allowTransparency: true,
+          stateId: 'human_export_dialog',
+          onClose: () => { this._exportDialog = null; },
+        });
+        return this._exportDialog;
+      }
+
+  async _ensureColorPickerLoaded() {
+        if (typeof globalThis.ColorUtils === 'undefined' || typeof globalThis.AppColorUtils === 'undefined') {
+          const utils = {
+            rgbStringToRgbArray(str) {
+              if (!str) return null;
+              const s = String(str).trim();
+              if (s.startsWith('#')) {
+                let hex = s.slice(1);
+                if (hex.length === 3) hex = hex.split('').map((c) => c + c).join('');
+                if (hex.length === 6) {
+                  return [
+                    parseInt(hex.slice(0, 2), 16),
+                    parseInt(hex.slice(2, 4), 16),
+                    parseInt(hex.slice(4, 6), 16),
+                  ];
+                }
+              }
+              const m = s.match(/rgba?\s*\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+              return m ? [parseInt(m[1], 10), parseInt(m[2], 10), parseInt(m[3], 10)] : null;
+            },
+            rgbToHsv(r, g, b) {
+              r /= 255; g /= 255; b /= 255;
+              const max = Math.max(r, g, b), min = Math.min(r, g, b);
+              const d = max - min;
+              let h = 0;
+              const s = max === 0 ? 0 : d / max;
+              const v = max;
+              if (d !== 0) {
+                if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) * 60;
+                else if (max === g) h = ((b - r) / d + 2) * 60;
+                else h = ((r - g) / d + 4) * 60;
+              }
+              return { h, s, v };
+            },
+            hsvToRgbArray(hNorm, s, v) {
+              const h = ((hNorm % 1) + 1) % 1 * 6;
+              const i = Math.floor(h);
+              const f = h - i;
+              const p = v * (1 - s);
+              const q = v * (1 - f * s);
+              const t = v * (1 - (1 - f) * s);
+              const mod = i % 6;
+              const r = [v, q, p, p, t, v][mod];
+              const g = [t, v, v, q, p, p][mod];
+              const b = [p, p, t, v, v, q][mod];
+              return [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)];
+            },
+          };
+          if (typeof globalThis.ColorUtils === 'undefined') globalThis.ColorUtils = utils;
+          if (typeof globalThis.AppColorUtils === 'undefined') globalThis.AppColorUtils = utils;
+        }
+
+        const loadScript = (relPath) => {
+          const loader = this.human?.loader;
+          const url = loader?._resolveLibraryAssetUrl
+            ? loader._resolveLibraryAssetUrl(relPath)
+            : `/${relPath}`;
+          return new Promise((resolve, reject) => {
+            const s = document.createElement('script');
+            s.src = url;
+            s.onload = () => resolve();
+            s.onerror = () => reject(new Error(`Failed to load ${url}`));
+            document.head.appendChild(s);
+          });
+        };
+
+        if (typeof globalThis.HueRingCP === 'undefined') await loadScript('Library/HueRingCP.js');
+        if (typeof globalThis.TriangleCP === 'undefined') await loadScript('Library/TriangleCP.js');
+        if (typeof globalThis.ColorPicker === 'undefined') await loadScript('Library/ColorPicker.js');
+
+        if (!this._colorPicker && typeof globalThis.ColorPicker !== 'undefined') {
+          this._colorPicker = new globalThis.ColorPicker();
+        }
+        return this._colorPicker || null;
+      }
+
+  renderHandPoseCard() {
+          const human = this.human;
+          const make = globalThis.makeElement;
+          if (!make || !this.uiRefs.jointSlidersBox) return;
+
+          const parentSection = this.uiRefs.jointSlidersBox.closest('.hu-section');
+          if (!parentSection) return;
+
+          if (!this.uiRefs.handPoseCard) {
+            const card = make('div', { className: 'hu-card', style: { gap: '7px' } });
+            this.uiRefs.handPoseCard = card;
+            parentSection.appendChild(card);
+          }
+
+          const card = this.uiRefs.handPoseCard;
+          const isWristSel = human.selectedJoint === 'leftWrist' || human.selectedJoint === 'rightWrist';
+          if (isWristSel && !this._handSidePinned) {
+            this.activeHandSide = human.selectedJoint === 'rightWrist' ? 'right' : 'left';
+          }
+
+          const showExpanded = Boolean(this._handCardExpanded || isWristSel);
+          card.innerHTML = '';
+
+          const side = this.activeHandSide || 'both';
+          const headerRow = make('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' } },
+            make('button', {
+              className: `hu-btn${showExpanded ? ' active' : ''}`,
+              style: { flex: '1', textAlign: 'left', fontWeight: '600' },
+              onClick: () => {
+                this._handCardExpanded = !showExpanded;
+                this.renderHandPoseCard();
+              },
+            }, showExpanded ? '✋ Hands & Fingers ▾' : '✋ Hands & Fingers ▸'),
+            make('button', {
+              className: 'hu-btn',
+              title: 'Focus camera on hand',
+              onClick: () => human.setCameraView(side === 'right' ? 'rightHand' : 'leftHand'),
+            }, '🔍')
+          );
+          card.appendChild(headerRow);
+
+          if (!showExpanded) return;
+
+          const effOpts = typeof HandBuilder !== 'undefined' && HandBuilder.getSideHandOptions
+            ? HandBuilder.getSideHandOptions(human.handOptions, side === 'both' ? null : side)
+            : human.handOptions;
+
+          const sideBar = make('div', { className: 'hu-seg' },
+            ...[['left', 'Left'], ['right', 'Right'], ['both', 'Both']].map(([sKey, sLabel]) =>
+              make('button', {
+                className: `hu-seg-btn${side === sKey ? ' active' : ''}`,
+                onClick: () => {
+                  this._handSidePinned = true;
+                  this.activeHandSide = sKey;
+                  if (sKey === 'left' || sKey === 'right') {
+                    human.selectJoint(`${sKey}Wrist`);
+                  }
+                  this.renderHandPoseCard();
+                },
+              }, sLabel)
+            )
+          );
+          card.appendChild(sideBar);
+
+          card.appendChild(
+            make('div', { className: 'hu-hint' },
+              'Drag the emerald 4-Fingers dot, amber Thumb dot, or cyan fingertip dots directly in 3D!'
+            )
+          );
+
+          const presets = typeof HandBuilder !== 'undefined' && HandBuilder.HAND_POSE_PRESETS ? HandBuilder.HAND_POSE_PRESETS : {};
+          const presetBar = make('div', { className: 'hu-presets' });
+          for (const pVal of Object.values(presets)) {
+            presetBar.appendChild(make('button', {
+              className: 'hu-btn',
+              onClick: () => {
+                human.history?.pushSnapshot();
+                human.setHandOptions({
+                  fingerCurl: pVal.fingerCurl,
+                  fingerSpread: pVal.fingerSpread,
+                  thumbSpread: pVal.thumbSpread,
+                  thumbCurl: pVal.thumbCurl,
+                  thumbOpposition: pVal.thumbOpposition,
+                  fingerCurls: { ...pVal.fingerCurls },
+                }, side);
+              },
+            }, pVal.label));
+          }
+          if (side === 'left' || side === 'right') {
+            const other = side === 'left' ? 'right' : 'left';
+            presetBar.appendChild(make('button', {
+              className: 'hu-btn',
+              title: `Mirror ${side} hand pose to ${other}`,
+              onClick: () => {
+                human.history?.pushSnapshot();
+                const copy = HandBuilder.getSideHandOptions(human.handOptions, side);
+                delete copy.left;
+                delete copy.right;
+                human.setHandOptions(copy, 'both');
+              },
+            }, `Mirror → ${other[0].toUpperCase() + other.slice(1)}`));
+          }
+          card.appendChild(presetBar);
+
+          this.uiRefs.motionHandInputs = {};
+          this.uiRefs.motionFingerInputs = {};
+
+          const addSlider = (container, mapObj, key, label, min, max, step, onInputFn, getValFn) => {
+            const cur = getValFn();
+            const valSpan = make('span', { className: 'hu-val' }, cur.toFixed(2));
+            const input = make('input', {
+              type: 'range',
+              className: 'hu-slider',
+              min: String(min),
+              max: String(max),
+              step: String(step),
+              value: String(cur),
+              onPointerdown: () => { this._handPreSnap = human.history?.captureSnapshot(); },
+              onChange: () => {
+                if (this._handPreSnap) {
+                  human.history?.pushSnapshot(this._handPreSnap);
+                  this._handPreSnap = null;
+                }
+              },
+              onInput: (e) => {
+                const v = parseFloat(e.target.value);
+                valSpan.textContent = v.toFixed(2);
+                onInputFn(v);
+              },
+            });
+            mapObj[key] = { input, valSpan, getValFn };
+            container.appendChild(
+              make('div', { className: 'hu-row' },
+                make('div', { className: 'hu-row-head' }, make('span', label), valSpan),
+                input
+              )
+            );
+          };
+
+          const fourBox = make('div', { className: 'hu-section' });
+          addSlider(
+            fourBox, this.uiRefs.motionHandInputs, 'fingerCurl', '4 Fingers Curl (Index–Pinky)', 0, 1, 0.02,
+            (v) => human.setHandOptions({ fingerCurl: v, fingerCurls: { index: null, middle: null, ring: null, pinky: null } }, side),
+            () => {
+              const eo = HandBuilder.getSideHandOptions(human.handOptions, side === 'both' ? null : side);
+              return eo.fingerCurl ?? 0.34;
+            }
+          );
+          addSlider(
+            fourBox, this.uiRefs.motionHandInputs, 'fingerSpread', '4 Fingers Spread (Splay)', 0, 1, 0.02,
+            (v) => human.setHandOptions({ fingerSpread: v }, side),
+            () => {
+              const eo = HandBuilder.getSideHandOptions(human.handOptions, side === 'both' ? null : side);
+              return eo.fingerSpread ?? 0.14;
+            }
+          );
+
+          const thumbBox = make('div', { className: 'hu-section' });
+          addSlider(
+            thumbBox, this.uiRefs.motionHandInputs, 'thumbCurl', 'Thumb Curl', 0, 1, 0.02,
+            (v) => human.setHandOptions({ thumbCurl: v, fingerCurls: { thumb: null } }, side),
+            () => {
+              const eo = HandBuilder.getSideHandOptions(human.handOptions, side === 'both' ? null : side);
+              return eo.thumbCurl ?? 0.28;
+            }
+          );
+          addSlider(
+            thumbBox, this.uiRefs.motionHandInputs, 'thumbOpposition', 'Thumb Opposition (Across Palm)', 0, 1, 0.02,
+            (v) => human.setHandOptions({ thumbOpposition: v }, side),
+            () => {
+              const eo = HandBuilder.getSideHandOptions(human.handOptions, side === 'both' ? null : side);
+              return eo.thumbOpposition ?? 0.32;
+            }
+          );
+          addSlider(
+            thumbBox, this.uiRefs.motionHandInputs, 'thumbSpread', 'Thumb Spread', 0, 1.2, 0.02,
+            (v) => human.setHandOptions({ thumbSpread: v }, side),
+            () => {
+              const eo = HandBuilder.getSideHandOptions(human.handOptions, side === 'both' ? null : side);
+              return eo.thumbSpread ?? 0.42;
+            }
+          );
+
+          card.append(fourBox, thumbBox);
+
+          const indivBody = make('div', { className: 'hu-more-body' });
+          [['thumb', 'Thumb'], ['index', 'Index'], ['middle', 'Middle'], ['ring', 'Ring'], ['pinky', 'Pinky']].forEach(([fKey, fLabel]) => {
+            addSlider(
+              indivBody, this.uiRefs.motionFingerInputs, fKey, `${fLabel} Curl`, 0, 1, 0.02,
+              (v) => human.setHandOptions({ fingerCurls: { [fKey]: v } }, side),
+              () => {
+                const eo = HandBuilder.getSideHandOptions(human.handOptions, side === 'both' ? null : side);
+                const fallback = fKey === 'thumb' ? eo.thumbCurl : eo.fingerCurl;
+                const c = eo.fingerCurls?.[fKey];
+                return c !== null && c !== undefined ? c : (fallback ?? 0.3);
+              }
+            );
+          });
+
+          const hasIndivSel = Boolean(human.selectedFinger?.key && human.selectedFinger.key !== 'palm' && human.selectedFinger.key !== 'four');
+          card.appendChild(
+            make('details', {
+              className: 'hu-more',
+              open: Boolean(this._moreOpen?.motionIndiv || hasIndivSel),
+              onToggle: (e) => {
+                this._moreOpen = this._moreOpen || {};
+                this._moreOpen.motionIndiv = e.target.open;
+              },
+            }, make('summary', 'Individual Fingers (5)'), indivBody)
+          );
+        }
 }
 
 globalThis.HumanUI = HumanUI;

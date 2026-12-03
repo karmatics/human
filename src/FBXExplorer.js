@@ -7,72 +7,78 @@
 class FBXExplorer {
 
   constructor(human) {
-      this.human = human;
-      this.isOpen = false;
-      this.dialog = null;
-      this.ui = {};
+        this.human = human;
+        this.isOpen = false;
+        this.dialog = null;
+        this.ui = {};
 
-      this.containerGroup = null;
-      this._cachedModels = new Map();
-      this.activeModelKey = null;
-      this._animDriverKey = null;
-      this.fbxRoot = null;
-      this.skeletonHelper = null;
-      this.boneMarker = null;
+        this.containerGroup = null;
+        this._cachedModels = new Map();
+        this._inflightLoads = new Map();
+        this.activeModelKey = null;
+        this._animDriverKey = null;
+        this.fbxRoot = null;
+        this.skeletonHelper = null;
+        this.boneMarker = null;
 
-      this.mixer = null;
-      this.clips = [];
-      this.activeClipIdx = 0;
-      this.activeAction = null;
-      this.isPlaying = true;
-      this.speed = 1.0;
+        this.mixer = null;
+        this.clips = [];
+        this.activeClipIdx = 0;
+        this.activeAction = null;
+        this.isPlaying = true;
+        this.speed = 1.0;
 
-      this.fileName = null;
-      this.rawBounds = null;
-      this.autoScale = 1.0;
-      this.userScale = 1.0;
-      this.offsetX = 0.0;
-      this.offsetZ = 0.0;
-      this.baseFloorOffsetY = 0.0;
+        this.fileName = null;
+        this.rawBounds = null;
+        this.autoScale = 1.0;
+        this.userScale = 1.0;
+        this.offsetX = 0.0;
+        this.offsetZ = 0.0;
+        this.baseFloorOffsetY = 0.0;
 
-      this.showSkeleton = false;
-      this.wireframe = false;
-      this.xray = false;
-      this.hideHuman = false;
-      this.hideFBX = false;
-      this.isolatedMeshName = null;
-      this.isolatedPartBone = null;
-      this.explodeAmount = 0.0;
-      this.selectedBoneName = null;
+        this.showSkeleton = false;
+        this.wireframe = false;
+        this.xray = false;
+        this.hideHuman = false;
+        this.hideFBX = true;
+        this.isolatedMeshName = null;
+        this.isolatedPartBone = null;
+        this.explodeAmount = 0.0;
+        this.selectedBoneName = null;
 
-      this.controlMode = 'poseRobot';
-      this.displayBody = 'robot';
-      this.driveHuman = false;
-      this.followRootMotion = true;
-      this.retargetFingers = true;
-      this._savedHumanState = null;
-      this._mixamoBindWorldQuats = new Map();
-      this._mixamoBindLocalPos = new Map();
-      this._mixamoBindLocalQuats = new Map();
-      this._mixamoBindHipWorldPos = null;
-      this._humanTposeWorldQuats = null;
-      this._fingerBoneCache = {};
-      this._pickProxies = [];
+        this.controlMode = 'poseRobot';
+        this.displayBody = 'human';
+        this.driveHuman = false;
+        this.followRootMotion = true;
+        this.retargetFingers = true;
+        this._savedHumanState = null;
+        this._mixamoBindWorldQuats = new Map();
+        this._mixamoBindLocalPos = new Map();
+        this._mixamoBindLocalQuats = new Map();
+        this._mixamoBindHipWorldPos = null;
+        this._humanTposeWorldQuats = null;
+        this._fingerBoneCache = {};
+        this._pickProxies = [];
 
-      this.meshes = [];
-      this.bones = [];
-      this.trackSummaries = [];
-      this.partStats = [];
-      this._partMeshes = [];
-      this.boneFilter = '';
-      this.activeTab = 'anim';
+        this._loadRequestId = 0;
+        this._preloadPromise = null;
+        this._activeAnimId = 'maleBot:0';
+        this._colorGroups = null;
 
-      this._savedMaterials = new Map();
-      this._wireOverlays = new Map();
-      this._hookedLoop = false;
-      this._clock = null;
-      this._lastLiveUpdate = 0;
-    }
+        this.meshes = [];
+        this.bones = [];
+        this.trackSummaries = [];
+        this.partStats = [];
+        this._partMeshes = [];
+        this.boneFilter = '';
+        this.activeTab = 'anim';
+
+        this._savedMaterials = new Map();
+        this._wireOverlays = new Map();
+        this._hookedLoop = false;
+        this._clock = null;
+        this._lastLiveUpdate = 0;
+      }
   static _el(tag, attrsOrChild, ...children) {
       const el = document.createElement(tag);
       let allChildren = children;
@@ -122,86 +128,89 @@ class FBXExplorer {
   }
 
   _onFrame() {
-      if (!this._clock) return;
-      const dt = Math.min(0.05, this._clock.getDelta());
+          if (this._destroyed || !this._clock) return;
+          const dt = Math.min(0.05, this._clock.getDelta());
 
-      const driverRec = (this._animDriverKey && this._cachedModels.get(this._animDriverKey)) || null;
-      const activeMixer = (this.controlMode === 'dance' && driverRec?.mixer) ? driverRec.mixer : this.mixer;
+          const driverRec = (this._animDriverKey && this._cachedModels.get(this._animDriverKey)) || null;
+          const activeMixer = (this.controlMode === 'dance' && driverRec?.mixer) ? driverRec.mixer : this.mixer;
 
-      if (this.controlMode !== 'poseRobot' && activeMixer && this.isPlaying) {
-        activeMixer.update(dt * this.speed);
-      }
+          if (this.controlMode !== 'poseRobot' && activeMixer && this.isPlaying) {
+            activeMixer.update(dt * this.speed);
+          }
 
-      if (this.controlMode === 'dance') {
-        const srcRec = driverRec || this._cachedModels.get(this.activeModelKey);
-        if (srcRec?.fbxRoot) {
-          this.retargetToHuman(srcRec);
-          if (srcRec.key !== this.activeModelKey && this.displayBody === 'robot' && this.fbxRoot) {
-            // Keep containerGroup X/Z synced with root sway while cross-driving another robot
-            if (this.containerGroup && this.human?.transformOptions?.position) {
-              this.containerGroup.position.x = this.human.transformOptions.position.x || 0;
-              this.containerGroup.position.z = this.human.transformOptions.position.z || 0;
+          if (this.controlMode === 'dance') {
+            const srcRec = driverRec || this._cachedModels.get(this.activeModelKey);
+            if (srcRec?.fbxRoot) {
+              this.retargetToHuman(srcRec);
+              if (srcRec.key !== this.activeModelKey && this.displayBody === 'robot' && this.fbxRoot) {
+                if (this.containerGroup && this.human?.transformOptions?.position) {
+                  this.containerGroup.position.x = this.human.transformOptions.position.x || 0;
+                  this.containerGroup.position.z = this.human.transformOptions.position.z || 0;
+                }
+                this.syncFBXFromHuman();
+              }
             }
-            this.syncFBXFromHuman();
+          }
+
+          if (this._partMeshes.length > 0 && (this.explodeAmount > 0.001 || this.isolatedPartBone)) {
+            this._updateExplodedParts();
+          }
+
+          if (this.fbxRoot && this.boneMarker && this.selectedBoneName) {
+            const bone = this.bones.find((b) => b.name === this.selectedBoneName)?.obj;
+            if (bone) {
+              const THREE = this.human.THREE;
+              const wp = new THREE.Vector3();
+              const wq = new THREE.Quaternion();
+              bone.updateMatrixWorld(true);
+              bone.getWorldPosition(wp);
+              bone.getWorldQuaternion(wq);
+              this.boneMarker.position.copy(wp);
+              this.boneMarker.quaternion.copy(wq);
+              this.boneMarker.visible = true;
+            } else {
+              this.boneMarker.visible = false;
+            }
+          } else if (this.boneMarker) {
+            this.boneMarker.visible = false;
+          }
+
+          if (this.isOpen) {
+            const now = performance.now();
+            if (now - this._lastLiveUpdate > 80) {
+              this._lastLiveUpdate = now;
+              this._syncTimeReadout();
+              this.human.ui?.syncAnimTimeReadout?.();
+              if (this.activeTab === 'live') {
+                this._renderLiveBones();
+              }
+            }
+          } else if (this.controlMode === 'dance') {
+            const now = performance.now();
+            if (now - this._lastLiveUpdate > 80) {
+              this._lastLiveUpdate = now;
+              this.human.ui?.syncAnimTimeReadout?.();
+            }
           }
         }
-      }
-
-      if (this._partMeshes.length > 0 && (this.explodeAmount > 0.001 || this.isolatedPartBone)) {
-        this._updateExplodedParts();
-      }
-
-      if (this.fbxRoot && this.boneMarker && this.selectedBoneName) {
-        const bone = this.bones.find((b) => b.name === this.selectedBoneName)?.obj;
-        if (bone) {
-          const THREE = this.human.THREE;
-          const wp = new THREE.Vector3();
-          const wq = new THREE.Quaternion();
-          bone.updateMatrixWorld(true);
-          bone.getWorldPosition(wp);
-          bone.getWorldQuaternion(wq);
-          this.boneMarker.position.copy(wp);
-          this.boneMarker.quaternion.copy(wq);
-          this.boneMarker.visible = true;
-        } else {
-          this.boneMarker.visible = false;
-        }
-      } else if (this.boneMarker) {
-        this.boneMarker.visible = false;
-      }
-
-      if (this.isOpen) {
-        const now = performance.now();
-        if (now - this._lastLiveUpdate > 80) {
-          this._lastLiveUpdate = now;
-          this._syncTimeReadout();
-          if (this.activeTab === 'live') {
-            this._renderLiveBones();
-          }
-        }
-      }
-    }
   open(autoLoadDefault = true) {
-      this.isOpen = true;
-      this._ensureUpdateHook();
+        this.isOpen = true;
+        this._ensureUpdateHook();
 
-      if (!this.dialog) {
-        this._buildDialog();
-      } else if (this.dialog.element) {
-        this.dialog.element.style.display = 'flex';
-        this.dialog.bringToFront?.();
+        if (!this.dialog) {
+          this._buildDialog();
+        } else if (this.dialog.element) {
+          this.dialog.element.style.display = 'flex';
+          this.dialog.bringToFront?.();
+        }
+
+        this._syncVisibility();
+        this.human.ui?.syncFBXButton?.(true);
+
+        if (autoLoadDefault && !this.fbxRoot) {
+          this.switchFigure('maleBot');
+        }
       }
-
-      if (this.containerGroup) this.containerGroup.visible = !this.hideFBX;
-      this.human._hideParametricBody = this.hideHuman;
-      this.human._refreshSelectedVisuals?.();
-      this.human.ui?.syncFBXButton?.(true);
-
-      if (autoLoadDefault && !this.fbxRoot) {
-        this.loadDefaultSamba();
-      }
-    }
-
   close() {
       this.isOpen = false;
       if (this.dialog?.element) {
@@ -214,13 +223,11 @@ class FBXExplorer {
     else this.open(autoLoadDefault);
   }
 
-  async loadDefaultSamba() {
-      return this.loadModelFromUrls(
-        ['./SambaDancing.fbx', '/human/SambaDancing.fbx', 'SambaDancing.fbx'],
-        'SambaDancing.fbx',
-        'maleBot'
-      );
-    }
+  async loadDefaultSamba(opts = {}) {
+          const resolved = this.human?._resolveAssetUrl?.('human/SambaDancing.fbx');
+          const urls = resolved ? [resolved, './SambaDancing.fbx', '/human/SambaDancing.fbx', 'SambaDancing.fbx'] : ['./SambaDancing.fbx', '/human/SambaDancing.fbx', 'SambaDancing.fbx'];
+          return this.loadModelFromUrls(urls, 'SambaDancing.fbx', 'maleBot', opts);
+        }
   async loadFromFile(file) {
     if (!file) return false;
     this._setStatus(`Reading ${file.name}...`);
@@ -228,51 +235,55 @@ class FBXExplorer {
     return this.loadFromArrayBuffer(buf, file.name, '');
   }
 
-  async loadFromArrayBuffer(arrayBuffer, fileName = 'model.fbx', basePath = '', cacheKey = null) {
-      const loader = this.human?.loader;
-      const THREE = this.human?.THREE || loader?.THREE;
-      if (!loader || !THREE) {
-        this._setStatus('ThreeJSLoader not initialized.');
-        return false;
-      }
-
-      try {
-        this._ensureUpdateHook();
-        const lower = fileName.toLowerCase();
-        const hdr = new Uint8Array(arrayBuffer.slice(0, 4));
-        const isGlbMagic = hdr[0] === 0x67 && hdr[1] === 0x6c && hdr[2] === 0x54 && hdr[3] === 0x46;
-        const isGltf = isGlbMagic || lower.endsWith('.glb') || lower.endsWith('.gltf');
-
-        let parsed;
-        if (isGltf) {
-          this._setStatus(`Parsing ${fileName} with GLTFLoader...`);
-          const gltfLoader = loader.loaders?.gltf || new (loader.modules.GLTFLoader || globalThis.GLTFLoader)();
-          const gltf = await new Promise((resolve, reject) => {
-            gltfLoader.parse(arrayBuffer, basePath, resolve, reject);
-          });
-          parsed = gltf.scene;
-          parsed.animations = gltf.animations || [];
-          if (parsed.getObjectByName('Humanbot_Highpoly')) {
-            this._setStatus('Assembling symmetrical 17-joint Highpoly Robot rig...');
-            parsed = this._assembleHighpolyRobot(parsed);
+  async loadFromArrayBuffer(arrayBuffer, fileName = 'model.fbx', basePath = '', cacheKey = null, opts = {}) {
+          const loader = this.human?.loader;
+          const THREE = this.human?.THREE || loader?.THREE;
+          if (!loader || !THREE) {
+            this._setStatus('ThreeJSLoader not initialized.');
+            return false;
           }
-        } else {
-          this._setStatus(`Loading FBXLoader & parsing ${fileName}...`);
-          const FBXLoader = await loader.loadFBXLoader();
-          const fbxLoader = new FBXLoader();
-          parsed = fbxLoader.parse(arrayBuffer, basePath);
-        }
 
-        const key = cacheKey || fileName;
-        this._setupLoadedModel(parsed, fileName, key);
-        this._setStatus(`✓ Loaded ${fileName}: ${this.meshes.length} meshes, ${this.partStats.length} parts, ${this.clips.length} clips.`);
-        return true;
-      } catch (err) {
-        console.error('[FBXExplorer] Failed to load model:', err);
-        this._setStatus(`Error loading ${fileName}: ${err.message}`);
-        return false;
-      }
-    }
+          try {
+            this._ensureUpdateHook();
+            const lower = fileName.toLowerCase();
+            const hdr = new Uint8Array(arrayBuffer.slice(0, 4));
+            const isGlbMagic = hdr[0] === 0x67 && hdr[1] === 0x6c && hdr[2] === 0x54 && hdr[3] === 0x46;
+            const isGltf = isGlbMagic || lower.endsWith('.glb') || lower.endsWith('.gltf');
+
+            let parsed;
+            if (isGltf) {
+              if (opts.activate !== false) this._setStatus(`Parsing ${fileName} with GLTFLoader...`);
+              const gltfLoader = loader.loaders?.gltf || new (loader.modules.GLTFLoader || globalThis.GLTFLoader)();
+              const gltf = await new Promise((resolve, reject) => {
+                gltfLoader.parse(arrayBuffer, basePath, resolve, reject);
+              });
+              parsed = gltf.scene;
+              parsed.animations = gltf.animations || [];
+              this._pendingRawSnapshot = this._captureRawSceneSnapshot(parsed, fileName);
+              if (parsed.getObjectByName('Humanbot_Highpoly')) {
+                if (opts.activate !== false) this._setStatus('Assembling symmetrical 17-joint Robot rig...');
+                parsed = this._assembleHighpolyRobot(parsed);
+              }
+            } else {
+              if (opts.activate !== false) this._setStatus(`Loading FBXLoader & parsing ${fileName}...`);
+              const FBXLoader = await loader.loadFBXLoader();
+              const fbxLoader = new FBXLoader();
+              parsed = fbxLoader.parse(arrayBuffer, basePath);
+              this._pendingRawSnapshot = this._captureRawSceneSnapshot(parsed, fileName);
+            }
+
+            const key = cacheKey || fileName;
+            this._setupLoadedModel(parsed, fileName, key, opts);
+            if (opts.activate !== false) {
+              this._setStatus(`✓ Loaded ${fileName}: ${this.meshes.length} meshes, ${this.partStats.length} parts, ${this.clips.length} clips.`);
+            }
+            return true;
+          } catch (err) {
+            console.error('[FBXExplorer] Failed to load model:', err);
+            this._setStatus(`Error loading ${fileName}: ${err.message}`);
+            return false;
+          }
+        }
   _clearLoadedModel(clearCache = true) {
       this._restoreShadingStates();
       if (clearCache) {
@@ -329,153 +340,198 @@ class FBXExplorer {
       this.fbxRoot = null;
     }
 
-  _setupLoadedModel(parsed, fileName, cacheKey = null) {
-      const THREE = this.human.THREE;
-      const scene = this.human.loader.scene;
-      const key = cacheKey || fileName;
+  _setupLoadedModel(parsed, fileName, cacheKey = null, opts = {}) {
+            const THREE = this.human.THREE;
+            const scene = this.human.loader.scene;
+            const parentTarget = this.human?._fbxParentGroup || scene;
+            const key = cacheKey || fileName;
+            const shouldActivate = opts.activate !== false;
+            const prevRec = !shouldActivate && this.activeModelKey ? this._cachedModels.get(this.activeModelKey) : null;
 
-      if (!this.containerGroup) {
-        this.containerGroup = new THREE.Group();
-        this.containerGroup.name = 'FBXExplorerContainer';
-        scene.add(this.containerGroup);
-      }
-      this.containerGroup.visible = true;
+            if (!this.containerGroup) {
+              this.containerGroup = new THREE.Group();
+              this.containerGroup.name = 'FBXExplorerContainer';
+              this.containerGroup.userData.humanInstance = this.human;
+              parentTarget.add(this.containerGroup);
+            }
 
-      const oldRec = this._cachedModels.get(key);
-      if (oldRec) {
-        if (oldRec.mixer) {
-          oldRec.mixer.stopAllAction();
-          if (oldRec.fbxRoot) oldRec.mixer.uncacheRoot(oldRec.fbxRoot);
-        }
-        if (oldRec.skeletonHelper?.parent) oldRec.skeletonHelper.parent.remove(oldRec.skeletonHelper);
-        if (oldRec.modelGroup?.parent) oldRec.modelGroup.parent.remove(oldRec.modelGroup);
-        this._cachedModels.delete(key);
-      }
+            const oldRec = this._cachedModels.get(key);
+            if (oldRec) {
+              if (oldRec.mixer) {
+                oldRec.mixer.stopAllAction();
+                if (oldRec.fbxRoot) oldRec.mixer.uncacheRoot(oldRec.fbxRoot);
+              }
+              if (oldRec.skeletonHelper?.parent) oldRec.skeletonHelper.parent.remove(oldRec.skeletonHelper);
+              if (oldRec.modelGroup?.parent) oldRec.modelGroup.parent.remove(oldRec.modelGroup);
+              this._cachedModels.delete(key);
+            }
 
-      const modelGroup = new THREE.Group();
-      modelGroup.name = `FBXModel_${key}`;
-      modelGroup.add(parsed);
-      this.containerGroup.add(modelGroup);
+            this._partMeshes = [];
+            this._pickProxies = [];
+            this.mixer = null;
+            this.activeAction = null;
+            this.clips = [];
+            this.trackSummaries = [];
 
-      this.fileName = fileName;
-      this.fbxRoot = parsed;
+            const modelGroup = new THREE.Group();
+            modelGroup.name = `FBXModel_${key}`;
+            modelGroup.visible = false;
+            modelGroup.add(parsed);
+            this.containerGroup.add(modelGroup);
 
-      this.fbxRoot.updateMatrixWorld(true);
-      const rawBox = new THREE.Box3();
-      let hasBones = false;
-      this.fbxRoot.traverse((obj) => {
-        if (obj.isBone) hasBones = true;
-        if (obj.isMesh && !obj.userData?.isPickProxy) {
-          obj.castShadow = true;
-          obj.receiveShadow = true;
-          obj.frustumCulled = false;
-          obj.userData.pickJointFn = (hit) => this._resolveJointFromSkinnedHit(hit);
-          if (obj.isSkinnedMesh && typeof obj.computeBoundingBox === 'function') {
-            obj.computeBoundingBox();
+            this.fileName = fileName;
+            this.fbxRoot = parsed;
+
+            this.fbxRoot.updateMatrixWorld(true);
+            const rawBox = new THREE.Box3();
+            let hasBones = false;
+            this.fbxRoot.traverse((obj) => {
+              if (obj.isBone) hasBones = true;
+              if (obj.isMesh && !obj.userData?.isPickProxy) {
+                obj.castShadow = true;
+                obj.receiveShadow = true;
+                obj.frustumCulled = false;
+                obj.userData.pickJointFn = (hit) => this._resolveJointFromSkinnedHit(hit);
+                obj.userData.humanInstance = this.human;
+                if (obj.isSkinnedMesh && typeof obj.computeBoundingBox === 'function') {
+                  obj.computeBoundingBox();
+                }
+                rawBox.expandByObject(obj);
+              }
+            });
+            if (rawBox.isEmpty()) rawBox.setFromObject(this.fbxRoot);
+
+            const rawSize = rawBox.getSize(new THREE.Vector3());
+            const rawCenter = rawBox.getCenter(new THREE.Vector3());
+            this.rawBounds = {
+              min: [+rawBox.min.x.toFixed(4), +rawBox.min.y.toFixed(4), +rawBox.min.z.toFixed(4)],
+              max: [+rawBox.max.x.toFixed(4), +rawBox.max.y.toFixed(4), +rawBox.max.z.toFixed(4)],
+              size: [+rawSize.x.toFixed(4), +rawSize.y.toFixed(4), +rawSize.z.toFixed(4)],
+            };
+
+            const h = Math.max(1e-4, rawSize.y);
+            this.autoScale = 1.72 / h;
+
+            this.fbxRoot.position.x -= rawCenter.x;
+            this.fbxRoot.position.z -= rawCenter.z;
+            this.fbxRoot.position.y -= rawBox.min.y;
+            this.baseFloorOffsetY = 0;
+
+            let skelHelper = null;
+            if (hasBones) {
+              skelHelper = new THREE.SkeletonHelper(this.fbxRoot);
+              skelHelper.material.linewidth = 2;
+              skelHelper.visible = false;
+              skelHelper.userData.isPickable = false;
+              scene.add(skelHelper);
+            }
+
+            if (!this.boneMarker) {
+              const markerGrp = new THREE.Group();
+              markerGrp.userData.isPickable = false;
+              const mSphere = new THREE.Mesh(
+                new THREE.SphereGeometry(0.025, 14, 12),
+                new THREE.MeshBasicMaterial({ color: 0xffd33d, depthTest: false, transparent: true, opacity: 0.9 })
+              );
+              mSphere.renderOrder = 30;
+              const mAxes = new THREE.AxesHelper(0.14);
+              mAxes.material.depthTest = false;
+              mAxes.renderOrder = 30;
+              markerGrp.add(mSphere, mAxes);
+              markerGrp.visible = false;
+              scene.add(markerGrp);
+              this.boneMarker = markerGrp;
+            }
+
+            modelGroup.scale.setScalar(1);
+            this._extractStructure();
+            this._analyzePartsByBone();
+
+            modelGroup.scale.setScalar(this.autoScale);
+            modelGroup.updateMatrixWorld(true);
+
+            this._captureMixamoBindPose();
+            this._setupAnimation(parsed.animations || []);
+            if (!shouldActivate) {
+              if (this.activeAction) this.activeAction.stop();
+              for (const [bName, pos] of this._mixamoBindLocalPos.entries()) {
+                const node = this.fbxRoot.getObjectByName(bName);
+                if (node) node.position.copy(pos);
+              }
+              for (const [bName, q] of this._mixamoBindLocalQuats.entries()) {
+                const node = this.fbxRoot.getObjectByName(bName);
+                if (node) node.quaternion.copy(q);
+              }
+            }
+
+            const colorGroups = this._buildColorGroupsForMeshes(this.meshes);
+
+            const record = {
+              key,
+              fileName,
+              modelGroup,
+              fbxRoot: parsed,
+              skeletonHelper: skelHelper,
+              rawBounds: this.rawBounds,
+              autoScale: this.autoScale,
+              meshes: this.meshes,
+              bones: this.bones,
+              boneMap: this.boneMap,
+              reverseBoneMap: this._reverseBoneMap,
+              fingerBoneCache: this._fingerBoneCache,
+              pickProxies: parsed.userData?.pickProxies || [],
+              mixamoBindWorldQuats: new Map(this._mixamoBindWorldQuats),
+              mixamoBindLocalPos: new Map(this._mixamoBindLocalPos),
+              mixamoBindLocalQuats: new Map(this._mixamoBindLocalQuats),
+              mixamoBindHipWorldPos: this._mixamoBindHipWorldPos ? this._mixamoBindHipWorldPos.clone() : null,
+              refAbductDeg: { ...this._refAbductDeg },
+              refArmDirs: this._refArmDirs ? { ...this._refArmDirs } : null,
+              partStats: this.partStats,
+              partMeshes: [],
+              clips: this.clips,
+              mixer: this.mixer,
+              activeClipIdx: this.activeClipIdx,
+              activeAction: this.activeAction,
+              trackSummaries: this.trackSummaries,
+              colorGroups,
+              rawSceneSnapshot: this._pendingRawSnapshot || null,
+            };
+            this._pendingRawSnapshot = null;
+
+            this._cachedModels.set(key, record);
+            if (shouldActivate) {
+              this._activateRecord(record);
+            } else {
+              this._restoreRecordRefs(prevRec);
+              this._syncVisibility();
+              this.human.ui?.syncFigureBar?.();
+            }
           }
-          rawBox.expandByObject(obj);
-        }
-      });
-      if (rawBox.isEmpty()) rawBox.setFromObject(this.fbxRoot);
-
-      const rawSize = rawBox.getSize(new THREE.Vector3());
-      const rawCenter = rawBox.getCenter(new THREE.Vector3());
-      this.rawBounds = {
-        min: [+rawBox.min.x.toFixed(4), +rawBox.min.y.toFixed(4), +rawBox.min.z.toFixed(4)],
-        max: [+rawBox.max.x.toFixed(4), +rawBox.max.y.toFixed(4), +rawBox.max.z.toFixed(4)],
-        size: [+rawSize.x.toFixed(4), +rawSize.y.toFixed(4), +rawSize.z.toFixed(4)],
-      };
-
-      const h = Math.max(1e-4, rawSize.y);
-      this.autoScale = 1.72 / h;
-
-      this.fbxRoot.position.x -= rawCenter.x;
-      this.fbxRoot.position.z -= rawCenter.z;
-      this.fbxRoot.position.y -= rawBox.min.y;
-      this.baseFloorOffsetY = 0;
-
-      let skelHelper = null;
-      if (hasBones) {
-        skelHelper = new THREE.SkeletonHelper(this.fbxRoot);
-        skelHelper.material.linewidth = 2;
-        skelHelper.visible = this.showSkeleton;
-        skelHelper.userData.isPickable = false;
-        scene.add(skelHelper);
-      }
-
-      if (!this.boneMarker) {
-        const markerGrp = new THREE.Group();
-        markerGrp.userData.isPickable = false;
-        const mSphere = new THREE.Mesh(
-          new THREE.SphereGeometry(0.025, 14, 12),
-          new THREE.MeshBasicMaterial({ color: 0xffd33d, depthTest: false, transparent: true, opacity: 0.9 })
-        );
-        mSphere.renderOrder = 30;
-        const mAxes = new THREE.AxesHelper(0.14);
-        mAxes.material.depthTest = false;
-        mAxes.renderOrder = 30;
-        markerGrp.add(mSphere, mAxes);
-        markerGrp.visible = false;
-        scene.add(markerGrp);
-        this.boneMarker = markerGrp;
-      }
-
-      this._extractStructure();
-      this._captureMixamoBindPose();
-      this._analyzePartsByBone();
-      this._setupAnimation(parsed.animations || []);
-
-      const record = {
-        key,
-        fileName,
-        modelGroup,
-        fbxRoot: parsed,
-        skeletonHelper: skelHelper,
-        rawBounds: this.rawBounds,
-        autoScale: this.autoScale,
-        meshes: this.meshes,
-        bones: this.bones,
-        boneMap: this.boneMap,
-        reverseBoneMap: this._reverseBoneMap,
-        fingerBoneCache: this._fingerBoneCache,
-        pickProxies: parsed.userData?.pickProxies || [],
-        mixamoBindWorldQuats: new Map(this._mixamoBindWorldQuats),
-        mixamoBindLocalPos: new Map(this._mixamoBindLocalPos),
-        mixamoBindLocalQuats: new Map(this._mixamoBindLocalQuats),
-        mixamoBindHipWorldPos: this._mixamoBindHipWorldPos ? this._mixamoBindHipWorldPos.clone() : null,
-        refAbductDeg: { ...this._refAbductDeg },
-        partStats: this.partStats,
-        partMeshes: [],
-        clips: this.clips,
-        mixer: this.mixer,
-        activeClipIdx: this.activeClipIdx,
-        activeAction: this.activeAction,
-        trackSummaries: this.trackSummaries,
-      };
-
-      this._cachedModels.set(key, record);
-      this._activateRecord(record);
-    }
   _applyPlacement() {
-      if (!this.containerGroup) return;
-      const h = this.human;
-      const hScale = h?.transformOptions?.scale || 1;
-      const s = this.autoScale * this.userScale * hScale;
-      this.containerGroup.scale.setScalar(s);
+        if (!this.containerGroup) return;
+        const h = this.human;
+        const hScale = h?.transformOptions?.scale || 1;
+        const s = this.userScale * hScale;
+        this.containerGroup.scale.setScalar(s);
 
-      const hp = h?.transformOptions?.position || { x: 0, y: 0, z: 0 };
-      if (this.displayBody === 'robot') {
-        this.containerGroup.position.set(hp.x || 0, (hp.y || 0) + this.baseFloorOffsetY, hp.z || 0);
-        if (h?.rootGroup) {
-          this.containerGroup.quaternion.copy(h.rootGroup.quaternion);
+        for (const rec of this._cachedModels.values()) {
+          if (rec.modelGroup && rec.autoScale) {
+            rec.modelGroup.scale.setScalar(rec.autoScale);
+          }
         }
-      } else {
-        this.containerGroup.position.set((hp.x || 0) + this.offsetX, (hp.y || 0) + this.baseFloorOffsetY, (hp.z || 0) + this.offsetZ);
-        this.containerGroup.quaternion.identity();
-      }
-      this.containerGroup.updateMatrixWorld(true);
-    }
 
+        const hp = h?.transformOptions?.position || { x: 0, y: 0, z: 0 };
+        if (this.displayBody === 'robot') {
+          this.containerGroup.position.set(hp.x || 0, (hp.y || 0) + this.baseFloorOffsetY, hp.z || 0);
+          if (h?.rootGroup) {
+            this.containerGroup.quaternion.copy(h.rootGroup.quaternion);
+          }
+        } else {
+          this.containerGroup.position.set((hp.x || 0) + this.offsetX, (hp.y || 0) + this.baseFloorOffsetY, (hp.z || 0) + this.offsetZ);
+          this.containerGroup.quaternion.identity();
+        }
+        this.containerGroup.updateMatrixWorld(true);
+      }
   _extractStructure() {
       const THREE = this.human.THREE;
       const R2D = 180 / Math.PI;
@@ -732,43 +788,44 @@ class FBXExplorer {
   }
 
   buildAnalysisReport() {
-      const THREE = this.human.THREE;
-      const R2D = 180 / Math.PI;
-      const clip = this.clips[this.activeClipIdx];
+        const THREE = this.human.THREE;
+        const R2D = 180 / Math.PI;
+        const clip = this.clips[this.activeClipIdx];
 
-      const liveBones = this.bones.map((b) => {
-        const eul = new THREE.Euler().setFromQuaternion(b.obj.quaternion, 'XYZ');
+        const liveBones = this.bones.map((b) => {
+          const eul = new THREE.Euler().setFromQuaternion(b.obj.quaternion, 'XYZ');
+          return {
+            name: b.name,
+            parent: b.parentName,
+            depth: b.depth,
+            restLocalPos: b.restLocalPos,
+            liveLocalEulerDeg: [+(eul.x * R2D).toFixed(1), +(eul.y * R2D).toFixed(1), +(eul.z * R2D).toFixed(1)],
+          };
+        });
+
         return {
-          name: b.name,
-          parent: b.parentName,
-          depth: b.depth,
-          restLocalPos: b.restLocalPos,
-          liveLocalEulerDeg: [+(eul.x * R2D).toFixed(1), +(eul.y * R2D).toFixed(1), +(eul.z * R2D).toFixed(1)],
+          type: 'fbx-analysis',
+          fileName: this.fileName,
+          rawBounds: this.rawBounds,
+          autoScaleTo172m: +this.autoScale.toFixed(6),
+          detectedBindAbductDeg: this._refAbductDeg,
+          autoBoneMap: this.boneMap,
+          meshCount: this.meshes.length,
+          boneCount: this.bones.length,
+          meshes: this.meshes.map(({ obj, ...rest }) => rest),
+          partsByBone: this.partStats.map(({ boneObj, bindCenterRaw, ...rest }) => rest),
+          clips: this.clips.map((c, i) => ({
+            index: i,
+            name: c.name,
+            duration: +c.duration.toFixed(3),
+            trackCount: c.tracks.length,
+          })),
+          activeClipTime: clip ? +(this.activeAction?.time % clip.duration || 0).toFixed(3) : 0,
+          bones: liveBones,
+          activeTracks: this.trackSummaries,
+          rawSceneSnapshot: this.rawSceneSnapshot || null,
         };
-      });
-
-      return {
-        type: 'fbx-analysis',
-        fileName: this.fileName,
-        rawBounds: this.rawBounds,
-        autoScaleTo172m: +this.autoScale.toFixed(6),
-        detectedBindAbductDeg: this._refAbductDeg,
-        autoBoneMap: this.boneMap,
-        meshCount: this.meshes.length,
-        boneCount: this.bones.length,
-        meshes: this.meshes.map(({ obj, ...rest }) => rest),
-        partsByBone: this.partStats.map(({ boneObj, bindCenterRaw, ...rest }) => rest),
-        clips: this.clips.map((c, i) => ({
-          index: i,
-          name: c.name,
-          duration: +c.duration.toFixed(3),
-          trackCount: c.tracks.length,
-        })),
-        activeClipTime: clip ? +(this.activeAction?.time % clip.duration || 0).toFixed(3) : 0,
-        bones: liveBones,
-        activeTracks: this.trackSummaries,
-      };
-    }
+      }
   async copyAnalysisJSON() {
     const json = JSON.stringify(this.buildAnalysisReport(), null, 2);
     try {
@@ -1299,15 +1356,16 @@ class FBXExplorer {
   }
 
   destroy() {
-      this.close();
-      this._clearLoadedModel();
-      if (this.containerGroup?.parent) {
-        this.containerGroup.parent.remove(this.containerGroup);
+        this._destroyed = true;
+        this.close();
+        this._clearLoadedModel();
+        if (this.containerGroup?.parent) {
+          this.containerGroup.parent.remove(this.containerGroup);
+        }
+        this.containerGroup = null;
+        this.dialog?.close?.();
+        this.dialog = null;
       }
-      this.containerGroup = null;
-      this.dialog?.close?.();
-      this.dialog = null;
-    }
   _clearPartMeshes() {
       for (const entry of this._partMeshes) {
         const m = entry.mesh;
@@ -1318,63 +1376,75 @@ class FBXExplorer {
     }
 
   _captureMixamoBindPose() {
-      const THREE = this.human.THREE;
-      this._mixamoBindWorldQuats.clear();
-      this._mixamoBindLocalPos.clear();
-      this._mixamoBindLocalQuats.clear();
-      this._mixamoBindHipWorldPos = null;
-      this._humanTposeWorldQuats = null;
-      this._refAbductDeg = { left: 90, right: 90 };
-      if (!this.fbxRoot || !THREE) return;
+        const THREE = this.human.THREE;
+        this._mixamoBindWorldQuats = new Map();
+        this._mixamoBindLocalPos = new Map();
+        this._mixamoBindLocalQuats = new Map();
+        this._mixamoBindHipWorldPos = null;
+        this._humanTposeWorldQuats = null;
+        this._refAbductDeg = { left: 90, right: 90 };
+        this._refArmDirs = null;
+        if (!this.fbxRoot || !THREE) return;
 
-      this._autoMapRigBones();
-      this._fingerBoneCache = this._buildFingerCache();
-      this.fbxRoot.updateMatrixWorld(true);
-      const rootQInv = new THREE.Quaternion();
-      this.fbxRoot.getWorldQuaternion(rootQInv);
-      rootQInv.invert();
+        this._autoMapRigBones();
+        this._fingerBoneCache = this._buildFingerCache();
+        this.containerGroup?.updateMatrixWorld(true);
+        this.fbxRoot.updateMatrixWorld(true);
+        const rootQInv = new THREE.Quaternion();
+        this.fbxRoot.getWorldQuaternion(rootQInv);
+        rootQInv.invert();
 
-      const namesToCapture = new Set(Object.values(this.boneMap).filter(Boolean));
-      for (const b of this.bones) namesToCapture.add(b.name);
-      for (const fNode of Object.values(this._fingerBoneCache)) {
-        if (fNode?.name) namesToCapture.add(fNode.name);
+        const namesToCapture = new Set(Object.values(this.boneMap).filter(Boolean));
+        for (const b of this.bones) namesToCapture.add(b.name);
+        for (const fNode of Object.values(this._fingerBoneCache)) {
+          if (fNode?.name) namesToCapture.add(fNode.name);
+        }
+
+        for (const bName of namesToCapture) {
+          const node = this.fbxRoot.getObjectByName(bName);
+          if (!node) continue;
+          const wq = new THREE.Quaternion();
+          node.getWorldQuaternion(wq);
+          this._mixamoBindWorldQuats.set(bName, rootQInv.clone().multiply(wq).normalize());
+          this._mixamoBindLocalPos.set(bName, node.position.clone());
+          this._mixamoBindLocalQuats.set(bName, node.quaternion.clone());
+        }
+
+        const measureBoneDir = (aName, bName) => {
+          const nA = aName ? this.fbxRoot.getObjectByName(aName) : null;
+          const nB = bName ? this.fbxRoot.getObjectByName(bName) : null;
+          if (!nA || !nB) return null;
+          const pA = new THREE.Vector3();
+          const pB = new THREE.Vector3();
+          nA.getWorldPosition(pA);
+          nB.getWorldPosition(pB);
+          const dir = pB.sub(pA).applyQuaternion(rootQInv);
+          if (dir.lengthSq() < 1e-8) return null;
+          return dir.normalize();
+        };
+
+        const uL = measureBoneDir(this.boneMap.leftShoulder, this.boneMap.leftElbow);
+        const fL = measureBoneDir(this.boneMap.leftElbow, this.boneMap.leftWrist);
+        const uR = measureBoneDir(this.boneMap.rightShoulder, this.boneMap.rightElbow);
+        const fR = measureBoneDir(this.boneMap.rightElbow, this.boneMap.rightWrist);
+
+        this._refAbductDeg.left = uL ? Math.max(-10, Math.min(110, (Math.atan2(uL.x, -uL.y) * 180) / Math.PI)) : 90;
+        this._refAbductDeg.right = uR ? Math.max(-10, Math.min(110, (Math.atan2(-uR.x, -uR.y) * 180) / Math.PI)) : 90;
+        this._refArmDirs = {
+          leftUpper: uL ? uL.toArray() : null,
+          leftFore: fL ? fL.toArray() : null,
+          rightUpper: uR ? uR.toArray() : null,
+          rightFore: fR ? fR.toArray() : null,
+        };
+
+        const hipNode = this.boneMap.pelvis ? this.fbxRoot.getObjectByName(this.boneMap.pelvis) : null;
+        if (hipNode) {
+          const wp = new THREE.Vector3();
+          hipNode.getWorldPosition(wp);
+          if (this.containerGroup) this.containerGroup.worldToLocal(wp);
+          this._mixamoBindHipWorldPos = wp;
+        }
       }
-
-      for (const bName of namesToCapture) {
-        const node = this.fbxRoot.getObjectByName(bName);
-        if (!node) continue;
-        const wq = new THREE.Quaternion();
-        node.getWorldQuaternion(wq);
-        this._mixamoBindWorldQuats.set(bName, rootQInv.clone().multiply(wq).normalize());
-        this._mixamoBindLocalPos.set(bName, node.position.clone());
-        this._mixamoBindLocalQuats.set(bName, node.quaternion.clone());
-      }
-
-      const detectAbduct = (shName, elName, xSign) => {
-        const nSh = shName ? this.fbxRoot.getObjectByName(shName) : null;
-        const nEl = elName ? this.fbxRoot.getObjectByName(elName) : null;
-        if (!nSh || !nEl) return 90;
-        const pSh = new THREE.Vector3();
-        const pEl = new THREE.Vector3();
-        nSh.getWorldPosition(pSh);
-        nEl.getWorldPosition(pEl);
-        const dir = pEl.sub(pSh);
-        if (dir.lengthSq() < 1e-6) return 90;
-        dir.normalize();
-        return Math.max(-10, Math.min(110, (Math.atan2(xSign * dir.x, -dir.y) * 180) / Math.PI));
-      };
-      this._refAbductDeg.left = detectAbduct(this.boneMap.leftShoulder, this.boneMap.leftElbow, 1);
-      this._refAbductDeg.right = detectAbduct(this.boneMap.rightShoulder, this.boneMap.rightElbow, -1);
-
-      const hipNode = this.boneMap.pelvis ? this.fbxRoot.getObjectByName(this.boneMap.pelvis) : null;
-      if (hipNode) {
-        const wp = new THREE.Vector3();
-        hipNode.getWorldPosition(wp);
-        if (this.containerGroup) wp.sub(this.containerGroup.position);
-        this._mixamoBindHipWorldPos = wp;
-      }
-    }
-
   _getHumanTposeWorldQuats() {
       if (!this._humanTposeWorldQuats) {
         this._humanTposeWorldQuats = this._computeTposeWorldQuats(this._refAbductDeg);
@@ -1414,226 +1484,228 @@ class FBXExplorer {
     }
 
   retargetToHuman(driverRecord = null) {
-      const THREE = this.human?.THREE;
-      const h = this.human;
-      const src = driverRecord || this;
-      const srcRoot = src.fbxRoot;
-      if (!THREE || !h || !srcRoot || !h.joints?.pelvis) return;
+        const THREE = this.human?.THREE;
+        const h = this.human;
+        const src = driverRecord || this;
+        const srcRoot = src.fbxRoot;
+        if (!THREE || !h || !srcRoot || !h.joints?.pelvis) return;
 
-      const bm = src.boneMap || {};
-      const fc = src.fingerBoneCache || this._fingerBoneCache || {};
-      const bindQuats = src.mixamoBindWorldQuats || this._mixamoBindWorldQuats;
-      const bindHipPos = src.mixamoBindHipWorldPos !== undefined ? src.mixamoBindHipWorldPos : this._mixamoBindHipWorldPos;
-      const refAbduct = src.refAbductDeg || this._refAbductDeg;
+        const bm = src.boneMap || {};
+        const fc = src.fingerBoneCache || this._fingerBoneCache || {};
+        const bindQuats = src.mixamoBindWorldQuats || this._mixamoBindWorldQuats;
+        const bindHipPos = src.mixamoBindHipWorldPos !== undefined ? src.mixamoBindHipWorldPos : this._mixamoBindHipWorldPos;
+        const refAbduct = src.refAbductDeg || this._refAbductDeg;
+        const refArmDirs = src.refArmDirs !== undefined ? src.refArmDirs : this._refArmDirs;
 
-      const R2D = 180 / Math.PI;
-      const D2R = Math.PI / 180;
-      const tposeQ = this._computeTposeWorldQuats(refAbduct);
+        const R2D = 180 / Math.PI;
+        const D2R = Math.PI / 180;
+        const tposeQ = this._computeTposeWorldQuats(refAbduct, refArmDirs);
 
-      srcRoot.updateMatrixWorld(true);
-      const fbxRootQInv = new THREE.Quaternion();
-      srcRoot.getWorldQuaternion(fbxRootQInv);
-      fbxRootQInv.invert();
+        srcRoot.updateMatrixWorld(true);
+        const fbxRootQInv = new THREE.Quaternion();
+        srcRoot.getWorldQuaternion(fbxRootQInv);
+        fbxRootQInv.invert();
 
-      const getMixamoDelta = (boneName) => {
-        if (!boneName) return null;
-        const node = srcRoot.getObjectByName(boneName);
-        const qBind = bindQuats.get(boneName);
-        if (!node || !qBind) return null;
-        const wq = new THREE.Quaternion();
-        node.getWorldQuaternion(wq);
-        const qLive = fbxRootQInv.clone().multiply(wq).normalize();
-        return qLive.multiply(qBind.clone().invert()).normalize();
-      };
+        const getMixamoDelta = (boneName) => {
+          if (!boneName) return null;
+          const node = srcRoot.getObjectByName(boneName);
+          const qBind = bindQuats.get(boneName);
+          if (!node || !qBind) return null;
+          const wq = new THREE.Quaternion();
+          node.getWorldQuaternion(wq);
+          const qLive = fbxRootQInv.clone().multiply(wq).normalize();
+          return qLive.multiply(qBind.clone().invert()).normalize();
+        };
 
-      const humanWorldQ = {};
+        const humanWorldQ = {};
 
-      const solveYXZ = (jointName, parentName, boneName, zeroOutYaw = false) => {
-        const dq = getMixamoDelta(boneName);
-        const qParent = parentName ? humanWorldQ[parentName] : new THREE.Quaternion();
-        if (!dq) {
-          humanWorldQ[jointName] = qParent.clone();
-          return;
-        }
-        const qTarget = dq.multiply(tposeQ[jointName]);
-        const qLocal = qParent.clone().invert().multiply(qTarget).normalize();
-        const e = new THREE.Euler().setFromQuaternion(qLocal, 'YXZ');
-        if (zeroOutYaw) e.y = 0;
-        if (h.pose[jointName]) {
-          h.pose[jointName].x = e.x * R2D;
-          h.pose[jointName].y = e.y * R2D;
-          h.pose[jointName].z = e.z * R2D;
-        }
-        const qApplied = new THREE.Quaternion().setFromEuler(e);
-        humanWorldQ[jointName] = qParent.clone().multiply(qApplied).normalize();
-      };
-
-      const solveBall = (jointName, parentName, boneName, xSign, eulerOrder = 'ZXY') => {
-        const dq = getMixamoDelta(boneName);
-        const qParent = humanWorldQ[parentName];
-        if (!dq || !qParent) {
-          humanWorldQ[jointName] = qParent ? qParent.clone() : new THREE.Quaternion();
-          return;
-        }
-        const qTarget = dq.multiply(tposeQ[jointName]);
-        const qLocal = qParent.clone().invert().multiply(qTarget).normalize();
-        const e = new THREE.Euler().setFromQuaternion(qLocal, eulerOrder);
-        if (h.pose[jointName]) {
-          h.pose[jointName].flex = -e.x * R2D;
-          h.pose[jointName].twist = xSign * (e.y * R2D);
-          h.pose[jointName].abduct = xSign * (e.z * R2D);
-        }
-        humanWorldQ[jointName] = qParent.clone().multiply(qLocal).normalize();
-      };
-
-      const solveArmChain = (side, xSign) => {
-        const shName = `${side}Shoulder`;
-        const elName = `${side}Elbow`;
-        const wrName = `${side}Wrist`;
-
-        solveBall(shName, 'thorax', bm[shName], xSign, 'ZXY');
-
-        const qSh = humanWorldQ[shName];
-        const dqEl = getMixamoDelta(bm[elName]);
-        let elbowTwist = 0;
-        if (dqEl) {
-          const qTargetEl = dqEl.multiply(tposeQ[elName]);
-          const qLocalEl = qSh.clone().invert().multiply(qTargetEl).normalize();
-          const eEl = new THREE.Euler().setFromQuaternion(qLocalEl, 'XYZ');
-          const flexDeg = Math.max(0, Math.min(145, -eEl.x * R2D));
-          elbowTwist = xSign * (eEl.y * R2D);
-          if (h.pose[elName]) {
-            h.pose[elName].flex = flexDeg;
-            h.pose[elName].twist = elbowTwist;
+        const solveYXZ = (jointName, parentName, boneName, zeroOutYaw = false) => {
+          const dq = getMixamoDelta(boneName);
+          const qParent = parentName ? humanWorldQ[parentName] : new THREE.Quaternion();
+          if (!dq) {
+            humanWorldQ[jointName] = qParent.clone();
+            return;
           }
-          const qElActual = new THREE.Quaternion().setFromEuler(new THREE.Euler(-flexDeg * D2R, 0, 0, 'XYZ'));
-          humanWorldQ[elName] = qSh.clone().multiply(qElActual).normalize();
-        } else {
-          humanWorldQ[elName] = qSh.clone();
-        }
-
-        const qEl = humanWorldQ[elName];
-        const dqWr = getMixamoDelta(bm[wrName]);
-        if (dqWr) {
-          const qTargetWr = dqWr.multiply(tposeQ[wrName]);
-          const qLocalWr = qEl.clone().invert().multiply(qTargetWr).normalize();
-          const eWr = new THREE.Euler().setFromQuaternion(qLocalWr, 'YXZ');
-          const totalTwist = xSign * (eWr.y * R2D);
-          if (h.pose[wrName]) {
-            h.pose[wrName].flex = -eWr.x * R2D;
-            h.pose[wrName].twist = totalTwist - elbowTwist;
-            h.pose[wrName].deviate = xSign * (eWr.z * R2D);
+          const qTarget = dq.multiply(tposeQ[jointName]);
+          const qLocal = qParent.clone().invert().multiply(qTarget).normalize();
+          const e = new THREE.Euler().setFromQuaternion(qLocal, 'YXZ');
+          if (zeroOutYaw) e.y = 0;
+          if (h.pose[jointName]) {
+            h.pose[jointName].x = e.x * R2D;
+            h.pose[jointName].y = e.y * R2D;
+            h.pose[jointName].z = e.z * R2D;
           }
-          humanWorldQ[wrName] = qEl.clone().multiply(qLocalWr).normalize();
-        } else {
-          humanWorldQ[wrName] = qEl.clone();
-        }
-      };
+          const qApplied = new THREE.Quaternion().setFromEuler(e);
+          humanWorldQ[jointName] = qParent.clone().multiply(qApplied).normalize();
+        };
 
-      const solveLegChain = (side, xSign) => {
-        const hipName = `${side}Hip`;
-        const kneeName = `${side}Knee`;
-        const ankleName = `${side}Ankle`;
-
-        solveBall(hipName, 'pelvis', bm[hipName], xSign, 'XZY');
-
-        const qHip = humanWorldQ[hipName];
-        const dqKn = getMixamoDelta(bm[kneeName]);
-        if (dqKn) {
-          const qTargetKn = dqKn.multiply(tposeQ[kneeName]);
-          const qLocalKn = qHip.clone().invert().multiply(qTargetKn).normalize();
-          const eKn = new THREE.Euler().setFromQuaternion(qLocalKn, 'XYZ');
-          const flexDeg = Math.max(0, Math.min(145, eKn.x * R2D));
-          if (h.pose[kneeName]) {
-            h.pose[kneeName].flex = flexDeg;
+        const solveBall = (jointName, parentName, boneName, xSign, eulerOrder = 'ZXY') => {
+          const dq = getMixamoDelta(boneName);
+          const qParent = humanWorldQ[parentName];
+          if (!dq || !qParent) {
+            humanWorldQ[jointName] = qParent ? qParent.clone() : new THREE.Quaternion();
+            return;
           }
-          const qKnActual = new THREE.Quaternion().setFromEuler(new THREE.Euler(flexDeg * D2R, 0, 0, 'XYZ'));
-          humanWorldQ[kneeName] = qHip.clone().multiply(qKnActual).normalize();
-        } else {
-          humanWorldQ[kneeName] = qHip.clone();
-        }
-
-        const qKn = humanWorldQ[kneeName];
-        const dqAn = getMixamoDelta(bm[ankleName]);
-        if (dqAn) {
-          const qTargetAn = dqAn.multiply(tposeQ[ankleName]);
-          const qLocalAn = qKn.clone().invert().multiply(qTargetAn).normalize();
-          const eAn = new THREE.Euler().setFromQuaternion(qLocalAn, 'YXZ');
-          if (h.pose[ankleName]) {
-            h.pose[ankleName].flex = -eAn.x * R2D;
-            h.pose[ankleName].twist = xSign * (eAn.y * R2D);
-            h.pose[ankleName].roll = xSign * (eAn.z * R2D);
+          const qTarget = dq.multiply(tposeQ[jointName]);
+          const qLocal = qParent.clone().invert().multiply(qTarget).normalize();
+          const e = new THREE.Euler().setFromQuaternion(qLocal, eulerOrder);
+          if (h.pose[jointName]) {
+            h.pose[jointName].flex = -e.x * R2D;
+            h.pose[jointName].twist = xSign * (e.y * R2D);
+            h.pose[jointName].abduct = xSign * (e.z * R2D);
           }
-          humanWorldQ[ankleName] = qKn.clone().multiply(qLocalAn).normalize();
-        } else {
-          humanWorldQ[ankleName] = qKn.clone();
+          humanWorldQ[jointName] = qParent.clone().multiply(qLocal).normalize();
+        };
+
+        const solveArmChain = (side, xSign) => {
+          const shName = `${side}Shoulder`;
+          const elName = `${side}Elbow`;
+          const wrName = `${side}Wrist`;
+
+          solveBall(shName, 'thorax', bm[shName], xSign, 'ZXY');
+
+          const qSh = humanWorldQ[shName];
+          const dqEl = getMixamoDelta(bm[elName]);
+          let elbowTwist = 0;
+          if (dqEl) {
+            const qTargetEl = dqEl.multiply(tposeQ[elName]);
+            const qLocalEl = qSh.clone().invert().multiply(qTargetEl).normalize();
+            const eEl = new THREE.Euler().setFromQuaternion(qLocalEl, 'XYZ');
+            const flexDeg = Math.max(0, Math.min(145, -eEl.x * R2D));
+            elbowTwist = xSign * (eEl.y * R2D);
+            if (h.pose[elName]) {
+              h.pose[elName].flex = flexDeg;
+              h.pose[elName].twist = elbowTwist;
+            }
+            const qElActual = new THREE.Quaternion().setFromEuler(new THREE.Euler(-flexDeg * D2R, 0, 0, 'XYZ'));
+            humanWorldQ[elName] = qSh.clone().multiply(qElActual).normalize();
+          } else {
+            humanWorldQ[elName] = qSh.clone();
+          }
+
+          const qEl = humanWorldQ[elName];
+          const dqWr = getMixamoDelta(bm[wrName]);
+          if (dqWr) {
+            const qTargetWr = dqWr.multiply(tposeQ[wrName]);
+            const qLocalWr = qEl.clone().invert().multiply(qTargetWr).normalize();
+            const eWr = new THREE.Euler().setFromQuaternion(qLocalWr, 'YXZ');
+            const totalTwist = xSign * (eWr.y * R2D);
+            if (h.pose[wrName]) {
+              h.pose[wrName].flex = -eWr.x * R2D;
+              h.pose[wrName].twist = totalTwist - elbowTwist;
+              h.pose[wrName].deviate = xSign * (eWr.z * R2D);
+            }
+            humanWorldQ[wrName] = qEl.clone().multiply(qLocalWr).normalize();
+          } else {
+            humanWorldQ[wrName] = qEl.clone();
+          }
+        };
+
+        const solveLegChain = (side, xSign) => {
+          const hipName = `${side}Hip`;
+          const kneeName = `${side}Knee`;
+          const ankleName = `${side}Ankle`;
+
+          solveBall(hipName, 'pelvis', bm[hipName], xSign, 'XZY');
+
+          const qHip = humanWorldQ[hipName];
+          const dqKn = getMixamoDelta(bm[kneeName]);
+          if (dqKn) {
+            const qTargetKn = dqKn.multiply(tposeQ[kneeName]);
+            const qLocalKn = qHip.clone().invert().multiply(qTargetKn).normalize();
+            const eKn = new THREE.Euler().setFromQuaternion(qLocalKn, 'XYZ');
+            const flexDeg = Math.max(0, Math.min(145, eKn.x * R2D));
+            if (h.pose[kneeName]) {
+              h.pose[kneeName].flex = flexDeg;
+            }
+            const qKnActual = new THREE.Quaternion().setFromEuler(new THREE.Euler(flexDeg * D2R, 0, 0, 'XYZ'));
+            humanWorldQ[kneeName] = qHip.clone().multiply(qKnActual).normalize();
+          } else {
+            humanWorldQ[kneeName] = qHip.clone();
+          }
+
+          const qKn = humanWorldQ[kneeName];
+          const dqAn = getMixamoDelta(bm[ankleName]);
+          if (dqAn) {
+            const qTargetAn = dqAn.multiply(tposeQ[ankleName]);
+            const qLocalAn = qKn.clone().invert().multiply(qTargetAn).normalize();
+            const eAn = new THREE.Euler().setFromQuaternion(qLocalAn, 'YXZ');
+            if (h.pose[ankleName]) {
+              h.pose[ankleName].flex = -eAn.x * R2D;
+              h.pose[ankleName].twist = xSign * (eAn.y * R2D);
+              h.pose[ankleName].roll = xSign * (eAn.z * R2D);
+            }
+            humanWorldQ[ankleName] = qKn.clone().multiply(qLocalAn).normalize();
+          } else {
+            humanWorldQ[ankleName] = qKn.clone();
+          }
+        };
+
+        solveYXZ('pelvis', null, bm.pelvis, !this.followRootMotion);
+        solveYXZ('lumbar', 'pelvis', bm.lumbar, false);
+        solveYXZ('thorax', 'lumbar', bm.thorax, false);
+        solveYXZ('neck', 'thorax', bm.neck, false);
+        solveYXZ('head', 'neck', bm.head, false);
+
+        solveArmChain('left', 1);
+        solveArmChain('right', -1);
+        solveLegChain('left', 1);
+        solveLegChain('right', -1);
+
+        h._isRetargetingFromFBX = true;
+        try {
+          if (this.followRootMotion && bindHipPos && bm.pelvis) {
+            const hipNode = srcRoot.getObjectByName(bm.pelvis);
+            if (hipNode) {
+              const wp = new THREE.Vector3();
+              hipNode.getWorldPosition(wp);
+              if (this.containerGroup) this.containerGroup.worldToLocal(wp);
+              const hScale = h.transformOptions.scale || 1;
+              const basePos = this._savedHumanState?.position || { x: 0, y: 0, z: 0 };
+              h.setTransform({
+                position: {
+                  x: basePos.x + (wp.x - bindHipPos.x) * hScale,
+                  y: basePos.y,
+                  z: basePos.z + (wp.z - bindHipPos.z) * hScale,
+                },
+              });
+            }
+          }
+          h.applyPose();
+        } finally {
+          h._isRetargetingFromFBX = false;
         }
-      };
 
-      solveYXZ('pelvis', null, bm.pelvis, !this.followRootMotion);
-      solveYXZ('lumbar', 'pelvis', bm.lumbar, false);
-      solveYXZ('thorax', 'lumbar', bm.thorax, false);
-      solveYXZ('neck', 'thorax', bm.neck, false);
-      solveYXZ('head', 'neck', bm.head, false);
-
-      solveArmChain('left', 1);
-      solveArmChain('right', -1);
-      solveLegChain('left', 1);
-      solveLegChain('right', -1);
-
-      h._isRetargetingFromFBX = true;
-      try {
-        if (this.followRootMotion && bindHipPos && bm.pelvis) {
-          const hipNode = srcRoot.getObjectByName(bm.pelvis);
-          if (hipNode) {
-            const wp = new THREE.Vector3();
-            hipNode.getWorldPosition(wp);
-            if (this.containerGroup) wp.sub(this.containerGroup.position);
-            const basePos = this._savedHumanState?.position || { x: 0, y: 0, z: 0 };
-            h.setTransform({
-              position: {
-                x: basePos.x + (wp.x - bindHipPos.x),
-                y: basePos.y,
-                z: basePos.z + (wp.z - bindHipPos.z),
-              },
-            });
+        if (this.retargetFingers && h.handRigs) {
+          const eul = new THREE.Euler();
+          for (const [side] of [['left', 1], ['right', -1]]) {
+            const rig = h.handRigs[side];
+            if (!rig || !rig.fingers) continue;
+            const cap = side[0].toUpperCase() + side.slice(1);
+            for (const [fKey, fCap] of [['index', 'Index'], ['middle', 'Middle'], ['ring', 'Ring'], ['pinky', 'Pinky']]) {
+              const fRig = rig.fingers[fKey];
+              if (!fRig) continue;
+              const n1 = fc[`${cap}${fCap}1`];
+              const n2 = fc[`${cap}${fCap}2`];
+              const n3 = fc[`${cap}${fCap}3`];
+              if (n1) {
+                eul.setFromQuaternion(n1.quaternion, 'XYZ');
+                fRig.proximal.rotation.set(0, 0, eul.z, 'XZY');
+              }
+              if (n2) {
+                eul.setFromQuaternion(n2.quaternion, 'XYZ');
+                fRig.middle.rotation.set(0, 0, eul.z, 'XYZ');
+              }
+              if (n3) {
+                eul.setFromQuaternion(n3.quaternion, 'XYZ');
+                fRig.distal.rotation.set(0, 0, eul.z, 'XYZ');
+              }
+            }
           }
         }
-        h.applyPose();
-      } finally {
-        h._isRetargetingFromFBX = false;
+
+        h.ui?.syncValues?.();
       }
-
-      if (this.retargetFingers && h.handRigs) {
-        const eul = new THREE.Euler();
-        for (const [side] of [['left', 1], ['right', -1]]) {
-          const rig = h.handRigs[side];
-          if (!rig || !rig.fingers) continue;
-          const cap = side[0].toUpperCase() + side.slice(1);
-          for (const [fKey, fCap] of [['index', 'Index'], ['middle', 'Middle'], ['ring', 'Ring'], ['pinky', 'Pinky']]) {
-            const fRig = rig.fingers[fKey];
-            if (!fRig) continue;
-            const n1 = fc[`${cap}${fCap}1`];
-            const n2 = fc[`${cap}${fCap}2`];
-            const n3 = fc[`${cap}${fCap}3`];
-            if (n1) {
-              eul.setFromQuaternion(n1.quaternion, 'XYZ');
-              fRig.proximal.rotation.set(0, 0, eul.z, 'XZY');
-            }
-            if (n2) {
-              eul.setFromQuaternion(n2.quaternion, 'XYZ');
-              fRig.middle.rotation.set(0, 0, eul.z, 'XYZ');
-            }
-            if (n3) {
-              eul.setFromQuaternion(n3.quaternion, 'XYZ');
-              fRig.distal.rotation.set(0, 0, eul.z, 'XYZ');
-            }
-          }
-        }
-      }
-
-      h.ui?.syncValues?.();
-    }
   _analyzePartsByBone() {
       const THREE = this.human.THREE;
       this.partStats = [];
@@ -1870,288 +1942,367 @@ class FBXExplorer {
     }
 
   setControlMode(mode) {
-      if (!['poseRobot', 'dance', 'raw'].includes(mode)) return;
-      this.controlMode = mode;
-      this.resetModelPoseAndOffsets();
+        if (!['poseRobot', 'dance', 'raw'].includes(mode)) return;
+        this.controlMode = mode;
+        this.resetModelPoseAndOffsets();
 
-      if (mode === 'poseRobot') {
-        this.driveHuman = false;
-        this._savedHumanState = null;
-        this._animDriverKey = null;
-        this._applyPlacement();
-        this.syncFBXFromHuman();
-      } else if (mode === 'dance') {
-        this._savedHumanState = {
-          pose: HumanPresets.clonePose(this.human.pose),
-          position: { ...this.human.transformOptions.position },
-          handOptions: typeof HandBuilder !== 'undefined' && HandBuilder.cloneHandOptions
-            ? HandBuilder.cloneHandOptions(this.human.handOptions)
-            : null,
-        };
-        this.driveHuman = true;
-        this.isPlaying = true;
-        const driverRec = (this._animDriverKey && this._cachedModels.get(this._animDriverKey)) || this._cachedModels.get(this.activeModelKey);
-        if (driverRec?.mixer && driverRec?.activeAction) {
-          driverRec.activeAction.reset().play();
-          this.retargetToHuman(driverRec);
-          if (driverRec.key !== this.activeModelKey && this.displayBody === 'robot' && this.fbxRoot) {
+        if (mode === 'poseRobot') {
+          this.driveHuman = false;
+          this._savedHumanState = null;
+          this._animDriverKey = null;
+          this._applyPlacement();
+          if (this.displayBody !== 'human' && this.fbxRoot) {
             this.syncFBXFromHuman();
           }
-        }
-      } else {
-        if (this.driveHuman && this._savedHumanState) {
-          this.human.pose = HumanPresets.clonePose(this._savedHumanState.pose);
-          this.human.setTransform({ position: this._savedHumanState.position });
-          if (this._savedHumanState.handOptions) {
-            this.human.handOptions = this._savedHumanState.handOptions;
+        } else if (mode === 'dance') {
+          this._savedHumanState = {
+            pose: HumanPresets.clonePose(this.human.pose),
+            position: { ...this.human.transformOptions.position },
+            handOptions: typeof HandBuilder !== 'undefined' && HandBuilder.cloneHandOptions
+              ? HandBuilder.cloneHandOptions(this.human.handOptions)
+              : null,
+          };
+          this.driveHuman = true;
+          this.isPlaying = true;
+          const driverRec = (this._animDriverKey && this._cachedModels.get(this._animDriverKey)) || this._cachedModels.get(this.activeModelKey);
+          if (driverRec?.mixer && driverRec?.activeAction) {
+            driverRec.activeAction.reset().play();
+            this.retargetToHuman(driverRec);
+            if (driverRec.key !== this.activeModelKey && this.displayBody === 'robot' && this.fbxRoot) {
+              this.syncFBXFromHuman();
+            }
           }
-          this.human.applyPose();
-          this.human.ui?.syncValues?.();
+        } else {
+          if (this.driveHuman && this._savedHumanState) {
+            this.human.pose = HumanPresets.clonePose(this._savedHumanState.pose);
+            this.human.setTransform({ position: this._savedHumanState.position });
+            if (this._savedHumanState.handOptions) {
+              this.human.handOptions = this._savedHumanState.handOptions;
+            }
+            this.human.applyPose();
+            this.human.ui?.syncValues?.();
+          }
+          this.driveHuman = false;
+          this._savedHumanState = null;
+          this.isPlaying = true;
+          if (this.mixer && this.activeAction) {
+            this.activeAction.reset().play();
+          }
         }
-        this.driveHuman = false;
-        this._savedHumanState = null;
-        this.isPlaying = true;
-        if (this.mixer && this.activeAction) {
-          this.activeAction.reset().play();
-        }
-      }
 
-      this._applyPlacement();
-      this._applyShadingStates();
-      this._refreshUI();
-    }
+        this._applyPlacement();
+        this._syncVisibility();
+        this._refreshUI();
+        this.human.ui?.syncFigureBar?.();
+      }
   setDisplayBody(bodyMode) {
-      if (!['both', 'robot', 'human'].includes(bodyMode)) return;
-      this.displayBody = bodyMode;
-      this.hideFBX = bodyMode === 'human';
-      this.hideHuman = bodyMode === 'robot';
-
-      this.human._hideParametricBody = this.hideHuman;
-      this.human._refreshSelectedVisuals?.();
-
-      this._applyPlacement();
-      this._applyShadingStates();
-      if (this.controlMode === 'poseRobot') {
-        this.syncFBXFromHuman();
+        if (!['both', 'robot', 'human'].includes(bodyMode)) return;
+        this.displayBody = bodyMode;
+        this._applyPlacement();
+        this._syncVisibility();
+        if (this.controlMode === 'poseRobot' && this.displayBody !== 'human') {
+          this.syncFBXFromHuman();
+        }
+        this._refreshUI();
       }
-      this.human.gizmo?.refresh?.();
-      this._refreshUI();
-    }
 
   syncFBXFromHuman() {
-      const THREE = this.human?.THREE;
-      const h = this.human;
-      if (!THREE || !h || !this.fbxRoot || !h.joints?.pelvis) return;
+          const THREE = this.human?.THREE;
+          const h = this.human;
+          if (!THREE || !h || !this.fbxRoot || !h.joints?.pelvis) return;
 
-      const bm = this.boneMap || {};
-      const fc = this._fingerBoneCache || {};
+          const bm = this.boneMap || {};
+          const fc = this._fingerBoneCache || {};
 
-      for (const [bName, pos] of this._mixamoBindLocalPos.entries()) {
-        const node = this.fbxRoot.getObjectByName(bName);
-        if (node) node.position.copy(pos);
-      }
-      for (const [bName, q] of this._mixamoBindLocalQuats.entries()) {
-        const node = this.fbxRoot.getObjectByName(bName);
-        if (node) node.quaternion.copy(q);
-      }
+          for (const [bName, pos] of this._mixamoBindLocalPos.entries()) {
+            const node = this.fbxRoot.getObjectByName(bName);
+            if (node) node.position.copy(pos);
+          }
+          for (const [bName, q] of this._mixamoBindLocalQuats.entries()) {
+            const node = this.fbxRoot.getObjectByName(bName);
+            if (node) node.quaternion.copy(q);
+          }
 
-      h.rootGroup.updateMatrixWorld(true);
-      const hRootQInv = new THREE.Quaternion();
-      h.rootGroup.getWorldQuaternion(hRootQInv);
-      hRootQInv.invert();
+          h.rootGroup.updateMatrixWorld(true);
+          const hRootQInv = new THREE.Quaternion();
+          h.rootGroup.getWorldQuaternion(hRootQInv);
+          hRootQInv.invert();
 
-      const tposeQ = this._getHumanTposeWorldQuats();
-      const getHumanDelta = (jointName) => {
-        const j = h.joints[jointName];
-        const qT = tposeQ[jointName];
-        if (!j || !qT) return new THREE.Quaternion();
-        const wq = new THREE.Quaternion();
-        j.getWorldQuaternion(wq);
-        const qLive = hRootQInv.clone().multiply(wq).normalize();
-        return qLive.multiply(qT.clone().invert()).normalize();
-      };
+          const tposeQ = this._getHumanTposeWorldQuats();
+          const getHumanDelta = (jointName) => {
+            const j = h.joints[jointName];
+            const qT = tposeQ[jointName];
+            if (!j || !qT) return new THREE.Quaternion();
+            const wq = new THREE.Quaternion();
+            j.getWorldQuaternion(wq);
+            const qLive = hRootQInv.clone().multiply(wq).normalize();
+            return qLive.multiply(qT.clone().invert()).normalize();
+          };
 
-      const dqPelvis = getHumanDelta('pelvis');
-      const dqLumbar = getHumanDelta('lumbar');
-      const dqThorax = getHumanDelta('thorax');
-      const dqSpine1 = dqLumbar.clone().slerp(dqThorax, 0.45);
-      const dqNeck = getHumanDelta('neck');
-      const dqHead = getHumanDelta('head');
+          const dqPelvis = getHumanDelta('pelvis');
+          const dqLumbar = getHumanDelta('lumbar');
+          const dqThorax = getHumanDelta('thorax');
+          const dqSpine1 = dqLumbar.clone().slerp(dqThorax, 0.45);
+          const dqNeck = getHumanDelta('neck');
+          const dqHead = getHumanDelta('head');
 
-      const dqLSh = getHumanDelta('leftShoulder');
-      const dqLEl = getHumanDelta('leftElbow');
-      const dqLWr = getHumanDelta('leftWrist');
-      const dqRSh = getHumanDelta('rightShoulder');
-      const dqREl = getHumanDelta('rightElbow');
-      const dqRWr = getHumanDelta('rightWrist');
+          let dqLSh = getHumanDelta('leftShoulder');
+          let dqLEl = getHumanDelta('leftElbow');
+          let dqLWr = getHumanDelta('leftWrist');
+          let dqRSh = getHumanDelta('rightShoulder');
+          let dqREl = getHumanDelta('rightElbow');
+          let dqRWr = getHumanDelta('rightWrist');
 
-      const dqLHip = getHumanDelta('leftHip');
-      const dqLKn = getHumanDelta('leftKnee');
-      const dqLAn = getHumanDelta('leftAnkle');
-      const dqRHip = getHumanDelta('rightHip');
-      const dqRKn = getHumanDelta('rightKnee');
-      const dqRAn = getHumanDelta('rightAnkle');
+          if (this.activeModelKey === 'highpolyBot') {
+            const D2R = Math.PI / 180;
+            const enforceArmClearance = (sideSign, restAbductDeg, dqSh, dqEl, dqWr) => {
+              const rad = (restAbductDeg ?? 44) * D2R;
+              const baseDir = new THREE.Vector3(sideSign * Math.sin(rad), -Math.cos(rad), 0).normalize();
+              const armDirWorld = baseDir.clone().applyQuaternion(dqSh).normalize();
+              const localArm = armDirWorld.clone().applyQuaternion(dqThorax.clone().invert()).normalize();
+              const minOutX = 0.30;
+              if (localArm.y < -0.35 && Math.abs(localArm.z) < 0.72 && sideSign * localArm.x < minOutX) {
+                const curAng = Math.atan2(sideSign * localArm.x, -localArm.y);
+                const targetAng = Math.asin(minOutX);
+                const pushRad = targetAng - curAng;
+                if (pushRad > 0.005) {
+                  const zWorld = new THREE.Vector3(0, 0, 1).applyQuaternion(dqThorax).normalize();
+                  const qPush = new THREE.Quaternion().setFromAxisAngle(zWorld, sideSign * pushRad);
+                  return {
+                    dqSh: qPush.clone().multiply(dqSh).normalize(),
+                    dqEl: qPush.clone().multiply(dqEl).normalize(),
+                    dqWr: qPush.clone().multiply(dqWr).normalize(),
+                  };
+                }
+              }
+              return { dqSh, dqEl, dqWr };
+            };
+            const resL = enforceArmClearance(1, this._refAbductDeg?.left, dqLSh, dqLEl, dqLWr);
+            dqLSh = resL.dqSh; dqLEl = resL.dqEl; dqLWr = resL.dqWr;
+            const resR = enforceArmClearance(-1, this._refAbductDeg?.right, dqRSh, dqREl, dqRWr);
+            dqRSh = resR.dqSh; dqREl = resR.dqEl; dqRWr = resR.dqWr;
+          }
 
-      this.fbxRoot.updateMatrixWorld(true);
-      const fbxRootQInv = new THREE.Quaternion();
-      this.fbxRoot.getWorldQuaternion(fbxRootQInv);
-      fbxRootQInv.invert();
+          const dqLHip = getHumanDelta('leftHip');
+          const dqLKn = getHumanDelta('leftKnee');
+          const dqLAn = getHumanDelta('leftAnkle');
+          const dqRHip = getHumanDelta('rightHip');
+          const dqRKn = getHumanDelta('rightKnee');
+          const dqRAn = getHumanDelta('rightAnkle');
 
-      const fbxWorldQ = {};
+          this.fbxRoot.updateMatrixWorld(true);
+          const fbxRootQInv = new THREE.Quaternion();
+          this.fbxRoot.getWorldQuaternion(fbxRootQInv);
+          fbxRootQInv.invert();
 
-      const applyBone = (boneName, parentKey, dq) => {
-        if (!boneName) return;
-        const node = this.fbxRoot.getObjectByName(boneName);
-        const qBind = this._mixamoBindWorldQuats.get(boneName);
-        if (!node || !qBind) return;
+          const fbxWorldQ = {};
 
-        let qParent;
-        if (parentKey && fbxWorldQ[parentKey]) {
-          qParent = fbxWorldQ[parentKey];
-        } else if (node.parent) {
-          const pwq = new THREE.Quaternion();
-          node.parent.getWorldQuaternion(pwq);
-          qParent = fbxRootQInv.clone().multiply(pwq).normalize();
-        } else {
-          qParent = new THREE.Quaternion();
-        }
+          const applyBone = (boneName, parentKey, dq) => {
+            if (!boneName) return;
+            const node = this.fbxRoot.getObjectByName(boneName);
+            const qBind = this._mixamoBindWorldQuats.get(boneName);
+            if (!node || !qBind) return;
 
-        const qTargetWorld = dq.clone().multiply(qBind).normalize();
-        const qLocal = qParent.clone().invert().multiply(qTargetWorld).normalize();
-        node.quaternion.copy(qLocal);
-        fbxWorldQ[boneName] = qTargetWorld;
-      };
-
-      applyBone(bm.pelvis, null, dqPelvis);
-      applyBone(bm.lumbar, bm.pelvis, dqLumbar);
-      if (bm.spine1 && bm.spine1 !== bm.thorax && bm.spine1 !== bm.lumbar) {
-        applyBone(bm.spine1, bm.lumbar, dqSpine1);
-        applyBone(bm.thorax, bm.spine1, dqThorax);
-      } else if (bm.thorax && bm.thorax !== bm.lumbar) {
-        applyBone(bm.thorax, bm.lumbar, dqThorax);
-      }
-      applyBone(bm.neck, bm.thorax || bm.lumbar, dqNeck);
-      applyBone(bm.head, bm.neck || bm.thorax, dqHead);
-
-      const D2R = Math.PI / 180;
-      const applyForearmAndHand = (side, xSign, dqEl, dqWr) => {
-        const elBone = bm[`${side}Elbow`];
-        const shBone = bm[`${side}Shoulder`];
-        const wrBone = bm[`${side}Wrist`];
-        const elP = h.pose[`${side}Elbow`] || {};
-        const wrP = h.pose[`${side}Wrist`] || {};
-        const twistDeg = (elP.twist || 0) + (wrP.twist || 0);
-        const elNode = h.joints[`${side}Elbow`];
-        let dqForearm = dqEl.clone();
-        if (elNode && Math.abs(twistDeg) > 0.05) {
-          const wq = new THREE.Quaternion();
-          elNode.getWorldQuaternion(wq);
-          const hElWorld = hRootQInv.clone().multiply(wq).normalize();
-          const forearmAxis = new THREE.Vector3(0, 1, 0).applyQuaternion(hElWorld).normalize();
-          const qTwist = new THREE.Quaternion().setFromAxisAngle(forearmAxis, xSign * twistDeg * 0.6 * D2R);
-          dqForearm = qTwist.multiply(dqForearm).normalize();
-        }
-        applyBone(elBone, shBone, dqForearm);
-        applyBone(wrBone, elBone, dqWr);
-      };
-
-      const lShrug = Math.max(0, ((h.pose.leftShoulder?.abduct || 0) - 70) * 0.25) * D2R;
-      if (bm.leftClavicle && bm.leftClavicle !== bm.leftShoulder) {
-        const dqLClav = dqThorax.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), lShrug));
-        applyBone(bm.leftClavicle, bm.thorax, dqLClav);
-        applyBone(bm.leftShoulder, bm.leftClavicle, dqLSh);
-      } else {
-        applyBone(bm.leftShoulder, bm.thorax, dqLSh);
-      }
-      applyForearmAndHand('left', 1, dqLEl, dqLWr);
-
-      const rShrug = Math.max(0, ((h.pose.rightShoulder?.abduct || 0) - 70) * 0.25) * D2R;
-      if (bm.rightClavicle && bm.rightClavicle !== bm.rightShoulder) {
-        const dqRClav = dqThorax.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -rShrug));
-        applyBone(bm.rightClavicle, bm.thorax, dqRClav);
-        applyBone(bm.rightShoulder, bm.rightClavicle, dqRSh);
-      } else {
-        applyBone(bm.rightShoulder, bm.thorax, dqRSh);
-      }
-      applyForearmAndHand('right', -1, dqREl, dqRWr);
-
-      applyBone(bm.leftHip, bm.pelvis, dqLHip);
-      applyBone(bm.leftKnee, bm.leftHip, dqLKn);
-      applyBone(bm.leftAnkle, bm.leftKnee, dqLAn);
-
-      applyBone(bm.rightHip, bm.pelvis, dqRHip);
-      applyBone(bm.rightKnee, bm.rightHip, dqRKn);
-      applyBone(bm.rightAnkle, bm.rightKnee, dqRAn);
-
-      if (this.retargetFingers && h.handRigs) {
-        for (const [side, xSign] of [['left', 1], ['right', -1]]) {
-          const rig = h.handRigs[side];
-          if (!rig || !rig.fingers) continue;
-          const cap = side[0].toUpperCase() + side.slice(1);
-          for (const [fKey, fCap] of [['index', 'Index'], ['middle', 'Middle'], ['ring', 'Ring'], ['pinky', 'Pinky']]) {
-            const fRig = rig.fingers[fKey];
-            if (!fRig) continue;
-            const n1 = fc[`${cap}${fCap}1`];
-            const n2 = fc[`${cap}${fCap}2`];
-            const n3 = fc[`${cap}${fCap}3`];
-            const b1 = n1 ? this._mixamoBindLocalQuats.get(n1.name) : null;
-            const b2 = n2 ? this._mixamoBindLocalQuats.get(n2.name) : null;
-            const b3 = n3 ? this._mixamoBindLocalQuats.get(n3.name) : null;
-            if (n1 && b1) {
-              const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -xSign * fRig.proximal.rotation.x * 0.7, fRig.proximal.rotation.z, 'YXZ'));
-              n1.quaternion.copy(b1).multiply(q);
+            let qParent;
+            if (parentKey && fbxWorldQ[parentKey]) {
+              qParent = fbxWorldQ[parentKey];
+            } else if (node.parent) {
+              const pwq = new THREE.Quaternion();
+              node.parent.getWorldQuaternion(pwq);
+              qParent = fbxRootQInv.clone().multiply(pwq).normalize();
+            } else {
+              qParent = new THREE.Quaternion();
             }
-            if (n2 && b2) {
-              const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, fRig.middle.rotation.z, 'XYZ'));
-              n2.quaternion.copy(b2).multiply(q);
+
+            const qTargetWorld = dq.clone().multiply(qBind).normalize();
+            const qLocal = qParent.clone().invert().multiply(qTargetWorld).normalize();
+            node.quaternion.copy(qLocal);
+            fbxWorldQ[boneName] = qTargetWorld;
+          };
+
+          applyBone(bm.pelvis, null, dqPelvis);
+          applyBone(bm.lumbar, bm.pelvis, dqLumbar);
+          if (bm.spine1 && bm.spine1 !== bm.thorax && bm.spine1 !== bm.lumbar) {
+            applyBone(bm.spine1, bm.lumbar, dqSpine1);
+            applyBone(bm.thorax, bm.spine1, dqThorax);
+          } else if (bm.thorax && bm.thorax !== bm.lumbar) {
+            applyBone(bm.thorax, bm.lumbar, dqThorax);
+          }
+          applyBone(bm.neck, bm.thorax || bm.lumbar, dqNeck);
+          applyBone(bm.head, bm.neck || bm.thorax, dqHead);
+
+          const D2R = Math.PI / 180;
+          const applyForearmAndHand = (side, xSign, dqEl, dqWr) => {
+            const elBone = bm[`${side}Elbow`];
+            const shBone = bm[`${side}Shoulder`];
+            const wrBone = bm[`${side}Wrist`];
+            const elP = h.pose[`${side}Elbow`] || {};
+            const wrP = h.pose[`${side}Wrist`] || {};
+            const twistDeg = (elP.twist || 0) + (wrP.twist || 0);
+            const elNode = h.joints[`${side}Elbow`];
+            let dqForearm = dqEl.clone();
+            if (elNode && Math.abs(twistDeg) > 0.05) {
+              const wq = new THREE.Quaternion();
+              elNode.getWorldQuaternion(wq);
+              const hElWorld = hRootQInv.clone().multiply(wq).normalize();
+              const forearmAxis = new THREE.Vector3(0, 1, 0).applyQuaternion(hElWorld).normalize();
+              const qTwist = new THREE.Quaternion().setFromAxisAngle(forearmAxis, xSign * twistDeg * 0.6 * D2R);
+              dqForearm = qTwist.multiply(dqForearm).normalize();
             }
-            if (n3 && b3) {
-              const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, fRig.distal.rotation.z, 'XYZ'));
-              n3.quaternion.copy(b3).multiply(q);
+            applyBone(elBone, shBone, dqForearm);
+            applyBone(wrBone, elBone, dqWr);
+          };
+
+          const lShrug = Math.max(0, ((h.pose.leftShoulder?.abduct || 0) - 70) * 0.25) * D2R;
+          if (bm.leftClavicle && bm.leftClavicle !== bm.leftShoulder) {
+            const dqLClav = dqThorax.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), lShrug));
+            applyBone(bm.leftClavicle, bm.thorax, dqLClav);
+            applyBone(bm.leftShoulder, bm.leftClavicle, dqLSh);
+          } else {
+            applyBone(bm.leftShoulder, bm.thorax, dqLSh);
+          }
+          applyForearmAndHand('left', 1, dqLEl, dqLWr);
+
+          const rShrug = Math.max(0, ((h.pose.rightShoulder?.abduct || 0) - 70) * 0.25) * D2R;
+          if (bm.rightClavicle && bm.rightClavicle !== bm.rightShoulder) {
+            const dqRClav = dqThorax.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -rShrug));
+            applyBone(bm.rightClavicle, bm.thorax, dqRClav);
+            applyBone(bm.rightShoulder, bm.rightClavicle, dqRSh);
+          } else {
+            applyBone(bm.rightShoulder, bm.thorax, dqRSh);
+          }
+          applyForearmAndHand('right', -1, dqREl, dqRWr);
+
+          applyBone(bm.leftHip, bm.pelvis, dqLHip);
+          applyBone(bm.leftKnee, bm.leftHip, dqLKn);
+          applyBone(bm.leftAnkle, bm.leftKnee, dqLAn);
+
+          applyBone(bm.rightHip, bm.pelvis, dqRHip);
+          applyBone(bm.rightKnee, bm.rightHip, dqRKn);
+          applyBone(bm.rightAnkle, bm.rightKnee, dqRAn);
+
+          const isHighpolyArticulated = Boolean(this.fbxRoot.userData?.hasArticulatedFingers);
+
+          if (this.retargetFingers && h.handRigs) {
+            for (const [side, xSign] of [['left', 1], ['right', -1]]) {
+              const rig = h.handRigs[side];
+              if (!rig || !rig.fingers) continue;
+              const cap = side[0].toUpperCase() + side.slice(1);
+              const effHand = typeof HandBuilder !== 'undefined' && HandBuilder.getSideHandOptions
+                ? HandBuilder.getSideHandOptions(h.handOptions, side)
+                : h.handOptions;
+
+              for (const [fKey, fCap] of [['index', 'Index'], ['middle', 'Middle'], ['ring', 'Ring'], ['pinky', 'Pinky']]) {
+                const fRig = rig.fingers[fKey];
+                if (!fRig) continue;
+                const n1 = fc[`${cap}${fCap}1`];
+                const n2 = fc[`${cap}${fCap}2`];
+                const n3 = fc[`${cap}${fCap}3`];
+                const b1 = n1 ? this._mixamoBindLocalQuats.get(n1.name) : null;
+                const b2 = n2 ? this._mixamoBindLocalQuats.get(n2.name) : null;
+                const b3 = n3 ? this._mixamoBindLocalQuats.get(n3.name) : null;
+
+                if (isHighpolyArticulated) {
+                  const restMcp = -xSign * 22 * D2R;
+                  const restPip = -xSign * 30 * D2R;
+                  const restDip = -xSign * 20 * D2R;
+                  const restSplay = -(fRig.spec?.baseSplayDeg || 0) * 0.42 * D2R;
+                  if (n1 && b1) {
+                    const q = new THREE.Quaternion().setFromEuler(
+                      new THREE.Euler(fRig.proximal.rotation.x - restSplay, 0, fRig.proximal.rotation.z - restMcp, 'XZY')
+                    );
+                    n1.quaternion.copy(b1).multiply(q);
+                  }
+                  if (n2 && b2) {
+                    const q = new THREE.Quaternion().setFromEuler(
+                      new THREE.Euler(0, 0, fRig.middle.rotation.z - restPip, 'XYZ')
+                    );
+                    n2.quaternion.copy(b2).multiply(q);
+                  }
+                  if (n3 && b3) {
+                    const q = new THREE.Quaternion().setFromEuler(
+                      new THREE.Euler(0, 0, fRig.distal.rotation.z - restDip, 'XYZ')
+                    );
+                    n3.quaternion.copy(b3).multiply(q);
+                  }
+                } else {
+                  if (n1 && b1) {
+                    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -xSign * fRig.proximal.rotation.x * 0.7, fRig.proximal.rotation.z, 'YXZ'));
+                    n1.quaternion.copy(b1).multiply(q);
+                  }
+                  if (n2 && b2) {
+                    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, fRig.middle.rotation.z, 'XYZ'));
+                    n2.quaternion.copy(b2).multiply(q);
+                  }
+                  if (n3 && b3) {
+                    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, fRig.distal.rotation.z, 'XYZ'));
+                    n3.quaternion.copy(b3).multiply(q);
+                  }
+                }
+              }
+
+              const tCurl = effHand.fingerCurls?.thumb ?? effHand.thumbCurl ?? 0.28;
+              const tOpp = effHand.thumbOpposition ?? 0.32;
+              const tSpread = effHand.thumbSpread ?? 0.42;
+              const t1 = fc[`${cap}Thumb1`];
+              const t2 = fc[`${cap}Thumb2`];
+              const t3 = fc[`${cap}Thumb3`];
+              const bt1 = t1 ? this._mixamoBindLocalQuats.get(t1.name) : null;
+              const bt2 = t2 ? this._mixamoBindLocalQuats.get(t2.name) : null;
+              const bt3 = t3 ? this._mixamoBindLocalQuats.get(t3.name) : null;
+
+              if (isHighpolyArticulated) {
+                const dCurl = tCurl - 0.28;
+                const dOpp = tOpp - 0.32;
+                const dSpread = tSpread - 0.42;
+                if (t1 && bt1) {
+                  t1.quaternion.copy(bt1).multiply(new THREE.Quaternion().setFromEuler(
+                    new THREE.Euler(-0.45 * dSpread, xSign * (0.55 * dOpp), -xSign * (0.35 * dOpp), 'XZY')
+                  ));
+                }
+                if (t2 && bt2) {
+                  t2.quaternion.copy(bt2).multiply(new THREE.Quaternion().setFromEuler(
+                    new THREE.Euler(0, xSign * (0.45 * dCurl), -xSign * (0.65 * dCurl), 'XYZ')
+                  ));
+                }
+                if (t3 && bt3) {
+                  t3.quaternion.copy(bt3).multiply(new THREE.Quaternion().setFromEuler(
+                    new THREE.Euler(0, xSign * (0.45 * dCurl), -xSign * (0.85 * dCurl), 'XYZ')
+                  ));
+                }
+              } else {
+                if (t1 && bt1) t1.quaternion.copy(bt1).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, xSign * (0.35 * tOpp), -xSign * (0.25 * tOpp), 'XYZ')));
+                if (t2 && bt2) t2.quaternion.copy(bt2).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, xSign * (0.75 * tCurl), 0, 'XYZ')));
+                if (t3 && bt3) t3.quaternion.copy(bt3).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, xSign * (0.95 * tCurl), 0, 'XYZ')));
+              }
             }
           }
-          const effHand = typeof HandBuilder !== 'undefined' && HandBuilder.getSideHandOptions
-            ? HandBuilder.getSideHandOptions(h.handOptions, side)
-            : h.handOptions;
-          const tCurl = effHand.fingerCurls?.thumb ?? effHand.thumbCurl ?? 0.28;
-          const tOpp = effHand.thumbOpposition ?? 0.32;
-          const t1 = fc[`${cap}Thumb1`];
-          const t2 = fc[`${cap}Thumb2`];
-          const t3 = fc[`${cap}Thumb3`];
-          const bt1 = t1 ? this._mixamoBindLocalQuats.get(t1.name) : null;
-          const bt2 = t2 ? this._mixamoBindLocalQuats.get(t2.name) : null;
-          const bt3 = t3 ? this._mixamoBindLocalQuats.get(t3.name) : null;
-          if (t1 && bt1) t1.quaternion.copy(bt1).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, xSign * (0.35 * tOpp), -xSign * (0.25 * tOpp), 'XYZ')));
-          if (t2 && bt2) t2.quaternion.copy(bt2).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, xSign * (0.75 * tCurl), 0, 'XYZ')));
-          if (t3 && bt3) t3.quaternion.copy(bt3).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, xSign * (0.95 * tCurl), 0, 'XYZ')));
-        }
-      }
 
-      this.containerGroup.position.y = h.transformOptions.position.y || 0;
-      this.containerGroup.updateMatrixWorld(true);
-
-      if (h.shapeOptions.groundSnap) {
-        const feetNames = [
-          bm.leftToe, bm.rightToe,
-          bm.leftAnkle, bm.rightAnkle,
-          'mixamorigLeftToe_End', 'mixamorigRightToe_End',
-        ].filter(Boolean);
-        let minY = Infinity;
-        const wp = new THREE.Vector3();
-        const heelExtra = 0.095 * (h.transformOptions.scale || 1);
-        for (const fn of feetNames) {
-          const node = this.fbxRoot.getObjectByName(fn);
-          if (!node) continue;
-          node.getWorldPosition(wp);
-          const yCheck = (fn === bm.leftAnkle || fn === bm.rightAnkle) ? wp.y - heelExtra : wp.y;
-          if (yCheck < minY) minY = yCheck;
-        }
-        if (isFinite(minY)) {
-          this.containerGroup.position.y += (h.transformOptions.position.y || 0) - minY;
+          this.containerGroup.position.y = h.transformOptions.position.y || 0;
           this.containerGroup.updateMatrixWorld(true);
+
+          if (h.shapeOptions.groundSnap) {
+            const feetNames = [
+              bm.leftToe, bm.rightToe,
+              bm.leftAnkle, bm.rightAnkle,
+              'mixamorigLeftToe_End', 'mixamorigRightToe_End',
+            ].filter(Boolean);
+            let minY = Infinity;
+            const wp = new THREE.Vector3();
+            const heelExtra = 0.095 * (h.transformOptions.scale || 1);
+            for (const fn of feetNames) {
+              const node = this.fbxRoot.getObjectByName(fn);
+              if (!node) continue;
+              node.getWorldPosition(wp);
+              const yCheck = (fn === bm.leftAnkle || fn === bm.rightAnkle) ? wp.y - heelExtra : wp.y;
+              if (yCheck < minY) minY = yCheck;
+            }
+            if (isFinite(minY)) {
+              this.containerGroup.position.y += (h.transformOptions.position.y || 0) - minY;
+              this.containerGroup.updateMatrixWorld(true);
+            }
+          }
         }
-      }
-    }
   _resolveJointFromSkinnedHit(hit) {
       if (!hit || !hit.object) return null;
       const rev = this._reverseBoneMap || {};
@@ -2364,36 +2515,63 @@ class FBXExplorer {
       return map;
     }
 
-  async loadModelFromUrls(candidates, displayName, cacheKey = null) {
-      const key = cacheKey || displayName;
-      if (this._cachedModels.has(key)) {
-        this._activateRecord(this._cachedModels.get(key));
-        this._setStatus(`✓ Switched to cached ${displayName}.`);
-        return true;
-      }
-      this._setStatus(`Loading ${displayName}...`);
-      for (const url of candidates) {
-        try {
-          const res = await fetch(url);
-          if (!res.ok) continue;
-          const buf = await res.arrayBuffer();
-          const basePath = url.slice(0, url.lastIndexOf('/') + 1);
-          await this.loadFromArrayBuffer(buf, displayName, basePath, key);
+  async loadModelFromUrls(candidates, displayName, cacheKey = null, opts = {}) {
+        const key = cacheKey || displayName;
+        if (this._cachedModels.has(key)) {
+          if (opts.activate !== false) {
+            this._activateRecord(this._cachedModels.get(key));
+            this._setStatus(`✓ Switched to cached ${displayName}.`);
+          }
           return true;
-        } catch (_) {}
+        }
+
+        if (this._inflightLoads?.has(key)) {
+          const ok = await this._inflightLoads.get(key);
+          if (ok && opts.activate !== false && this._cachedModels.has(key)) {
+            this._activateRecord(this._cachedModels.get(key));
+            this._setStatus(`✓ Switched to ${displayName}.`);
+          }
+          return ok;
+        }
+
+        if (opts.activate !== false) this._setStatus(`Loading ${displayName}...`);
+
+        const loadPromise = (async () => {
+          for (const url of candidates) {
+            try {
+              const res = await fetch(url);
+              if (!res.ok) continue;
+              const buf = await res.arrayBuffer();
+              const basePath = url.slice(0, url.lastIndexOf('/') + 1);
+              await this.loadFromArrayBuffer(buf, displayName, basePath, key, { ...opts, activate: false });
+              return true;
+            } catch (_) {}
+          }
+          return false;
+        })();
+
+        if (!this._inflightLoads) this._inflightLoads = new Map();
+        this._inflightLoads.set(key, loadPromise);
+
+        try {
+          const ok = await loadPromise;
+          if (ok && opts.activate !== false && this._cachedModels.has(key)) {
+            this._activateRecord(this._cachedModels.get(key));
+            this._setStatus(`✓ Loaded ${displayName}.`);
+          } else if (!ok && opts.activate !== false) {
+            this._setStatus(`Could not fetch ${displayName}. Use 📂 File or drop file onto viewport.`);
+          }
+          return ok;
+        } finally {
+          this._inflightLoads.delete(key);
+        }
       }
-      this._setStatus(`Could not fetch ${displayName}. Use 📂 File or drop file onto viewport.`);
-      return false;
-    }
 
-  async loadDefaultXbot() {
-      return this.loadModelFromUrls(
-        ['./Xbot.glb', '/human/Xbot.glb', 'Xbot.glb'],
-        'Xbot.glb',
-        'femaleBot'
-      );
-    }
-
+  async loadDefaultXbot(opts = {}) {
+          const resolved = this.human?._resolveAssetUrl?.('human/Xbot.glb');
+          const urls = resolved ? [resolved, './Xbot.glb', '/human/Xbot.glb', 'Xbot.glb'] : ['./Xbot.glb', '/human/Xbot.glb', 'Xbot.glb'];
+          return this.loadModelFromUrls(urls, 'Xbot.glb', 'femaleBot', opts);
+        }
   _buildFingerCache() {
       const cache = {};
       if (!this.fbxRoot) return cache;
@@ -2420,413 +2598,1203 @@ class FBXExplorer {
     }
 
   _activateRecord(record) {
-      if (!record) return;
-      this._restoreShadingStates();
+        if (!record) return;
+        this._restoreShadingStates();
+        this._restoreRecordRefs(record);
 
-      for (const r of this._cachedModels.values()) {
-        const isAct = r === record;
-        if (r.modelGroup) r.modelGroup.visible = isAct && !this.hideFBX;
-        if (r.skeletonHelper) r.skeletonHelper.visible = isAct && Boolean(this.showSkeleton) && !this.hideFBX;
+        this._humanTposeWorldQuats = null;
+        this.isolatedMeshName = null;
+        this.isolatedPartBone = null;
+        this.selectedBoneName = null;
+        this.explodeAmount = 0;
+
+        this._applyPlacement();
+        this._syncVisibility();
+        if (this.controlMode === 'poseRobot') {
+          this.syncFBXFromHuman();
+        }
+        this.human.ui?.syncFigureBar?.();
+        this._refreshUI();
       }
-
-      this.activeModelKey = record.key;
-      this.fileName = record.fileName;
-      this.fbxRoot = record.fbxRoot;
-      this.skeletonHelper = record.skeletonHelper;
-      this.rawBounds = record.rawBounds;
-      this.autoScale = record.autoScale;
-      this.meshes = record.meshes;
-      this.bones = record.bones;
-      this.boneMap = record.boneMap;
-      this._reverseBoneMap = record.reverseBoneMap;
-      this._fingerBoneCache = record.fingerBoneCache;
-      this._pickProxies = record.pickProxies || [];
-      this._mixamoBindWorldQuats = record.mixamoBindWorldQuats;
-      this._mixamoBindLocalPos = record.mixamoBindLocalPos;
-      this._mixamoBindLocalQuats = record.mixamoBindLocalQuats;
-      this._mixamoBindHipWorldPos = record.mixamoBindHipWorldPos;
-      this._refAbductDeg = record.refAbductDeg;
-      this.partStats = record.partStats;
-      this._partMeshes = record.partMeshes;
-      this.clips = record.clips;
-      this.mixer = record.mixer;
-      this.activeClipIdx = record.activeClipIdx;
-      this.activeAction = record.activeAction;
-      this.trackSummaries = record.trackSummaries;
-      this._humanTposeWorldQuats = null;
-      this.isolatedMeshName = null;
-      this.isolatedPartBone = null;
-      this.selectedBoneName = null;
-
-      this._applyPlacement();
-      if (this.controlMode === 'poseRobot') {
-        this.syncFBXFromHuman();
-      }
-      this._applyShadingStates();
-      this.human.gizmo?.refresh?.();
-      this.human.ui?.syncFigureBar?.();
-      this._refreshUI();
-    }
 
   async switchFigure(figureKey) {
-      this._ensureUpdateHook();
-      if (figureKey === 'sculpted') {
-        this.human.figureModel = 'sculpted';
+        this._ensureUpdateHook();
+        const reqId = ++this._loadRequestId;
+
+        if (figureKey === 'sculpted') {
+          this.human.figureModel = 'sculpted';
+          this.activeModelKey = null;
+          this.displayBody = 'human';
+          this._syncVisibility();
+          if (this.controlMode === 'dance' && this._animDriverKey) {
+            this.setControlMode('dance');
+          } else {
+            this.setControlMode('poseRobot');
+          }
+          this.human.ui?.syncFigureBar?.();
+          return true;
+        }
+
+        let ok = false;
+        if (figureKey === 'femaleBot') ok = await this.loadDefaultXbot({ activate: false });
+        else if (figureKey === 'highpolyBot') ok = await this.loadDefaultRobot({ activate: false });
+        else ok = await this.loadDefaultSamba({ activate: false });
+
+        if (!ok || reqId !== this._loadRequestId) {
+          return false;
+        }
+
+        const rec = this._cachedModels.get(figureKey);
+        if (!rec) return false;
+
+        this.human.figureModel = figureKey;
+        this.offsetX = 0;
+        this.offsetZ = 0;
+        this.displayBody = 'robot';
+        this._activateRecord(rec);
+
         if (this.controlMode === 'dance') {
+          const animId = this._activeAnimId || (rec.clips.length > 0 ? `${rec.key}:0` : 'maleBot:0');
+          await this.playAnimation(animId);
+        } else {
           this.setControlMode('poseRobot');
         }
-        this.setDisplayBody('human');
         this.human.ui?.syncFigureBar?.();
         return true;
       }
 
-      let ok = false;
-      if (figureKey === 'femaleBot') ok = await this.loadDefaultXbot();
-      else if (figureKey === 'highpolyBot') ok = await this.loadDefaultRobot();
-      else ok = await this.loadDefaultSamba();
-      if (!ok) return false;
-
-      this.human.figureModel = figureKey;
-      this.offsetX = 0;
-      this.offsetZ = 0;
-      this.setDisplayBody('robot');
-
-      if (this.controlMode === 'dance') {
-        if (this.clips.length > 0) {
-          this._animDriverKey = this.activeModelKey;
-          this.retargetToHuman(this._cachedModels.get(this.activeModelKey));
-        } else {
-          // Keep Samba driver running invisibly for static rigs like Highpoly robot.glb
-          await this.setDanceActive(true);
-        }
-      } else {
-        this.setControlMode('poseRobot');
-      }
-      this.human.ui?.syncFigureBar?.();
-      return true;
-    }
-
   async setDanceActive(enabled) {
-      this._ensureUpdateHook();
-      const want = Boolean(enabled);
-      if (!want) {
-        this._animDriverKey = null;
-        if (this.controlMode === 'dance') {
-          this.controlMode = 'poseRobot';
-          this.driveHuman = false;
-          this._savedHumanState = null;
-          if (this.human.figureModel === 'sculpted') {
-            this.setDisplayBody('human');
-          } else {
+        this._ensureUpdateHook();
+        const want = Boolean(enabled);
+        if (!want) {
+          this._animDriverKey = null;
+          this.setControlMode('poseRobot');
+          this.displayBody = (this.human.figureModel || 'sculpted') === 'sculpted' ? 'human' : 'robot';
+          this._syncVisibility();
+          if (this.human.figureModel !== 'sculpted') {
             this.syncFBXFromHuman();
           }
+          this.human.ui?.syncFigureBar?.();
+          this._refreshUI();
+          return;
         }
-        this.human.ui?.syncFigureBar?.();
-        this._refreshUI();
-        return;
+
+        const targetAnimId = this._activeAnimId || 'maleBot:0';
+        await this.playAnimation(targetAnimId);
       }
 
-      const activeFig = this.human.figureModel || 'sculpted';
-      if (activeFig === 'sculpted') {
-        if (!this._cachedModels.has('maleBot')) {
-          const prevKey = this.activeModelKey;
-          await this.loadDefaultSamba();
-          if (prevKey && this._cachedModels.has(prevKey)) {
-            this._activateRecord(this._cachedModels.get(prevKey));
-          }
+  async loadDefaultRobot(opts = {}) {
+          const resolved = this.human?._resolveAssetUrl?.('human/robot.glb');
+          const urls = resolved ? [resolved, './robot.glb', '/human/robot.glb', 'robot.glb'] : ['./robot.glb', '/human/robot.glb', 'robot.glb'];
+          return this.loadModelFromUrls(urls, 'robot.glb', 'highpolyBot', opts);
         }
-        this._animDriverKey = 'maleBot';
-        this.hideFBX = true;
-        this.hideHuman = false;
-        this.displayBody = 'human';
-        this.human._hideParametricBody = false;
-        this.human._refreshSelectedVisuals?.();
-        if (this.containerGroup) this.containerGroup.visible = false;
-      } else {
-        const activeRec = this._cachedModels.get(this.activeModelKey);
-        if (activeRec && activeRec.clips.length > 0) {
-          this._animDriverKey = activeRec.key;
-        } else {
-          // Active robot (e.g. Highpoly robot.glb) has no clips — load SambaDancing.fbx invisibly as dance driver
-          const keepKey = this.activeModelKey;
-          if (!this._cachedModels.has('maleBot')) {
-            await this.loadDefaultSamba();
-            if (keepKey && this._cachedModels.has(keepKey)) {
-              this._activateRecord(this._cachedModels.get(keepKey));
+  _mirrorGeometryX(srcGeo, flipWinding = true) {
+        const geo = srcGeo.clone();
+        const pos = geo.attributes.position;
+        if (pos) {
+          for (let i = 0; i < pos.count; i++) pos.setX(i, -pos.getX(i));
+          pos.needsUpdate = true;
+        }
+        const norm = geo.attributes.normal;
+        if (norm) {
+          for (let i = 0; i < norm.count; i++) norm.setX(i, -norm.getX(i));
+          norm.needsUpdate = true;
+        }
+        if (geo.attributes.tangent) {
+          geo.deleteAttribute('tangent');
+        }
+        if (flipWinding) {
+          const idx = geo.index;
+          if (idx) {
+            const arr = idx.array;
+            for (let i = 0; i < arr.length; i += 3) {
+              const tmp = arr[i + 1];
+              arr[i + 1] = arr[i + 2];
+              arr[i + 2] = tmp;
             }
-          }
-          this._animDriverKey = 'maleBot';
-        }
-        this.setDisplayBody('robot');
-      }
-
-      this.setControlMode('dance');
-      this.human.ui?.syncFigureBar?.();
-    }
-  async loadDefaultRobot() {
-      return this.loadModelFromUrls(
-        ['./robot.glb', '/human/robot.glb', 'robot.glb'],
-        'robot.glb',
-        'highpolyBot'
-      );
-    }
-  _mirrorGeometryX(srcGeo) {
-      const geo = srcGeo.clone();
-      const pos = geo.attributes.position;
-      if (pos) {
-        for (let i = 0; i < pos.count; i++) pos.setX(i, -pos.getX(i));
-        pos.needsUpdate = true;
-      }
-      const norm = geo.attributes.normal;
-      if (norm) {
-        for (let i = 0; i < norm.count; i++) norm.setX(i, -norm.getX(i));
-        norm.needsUpdate = true;
-      }
-      if (geo.attributes.tangent) {
-        geo.deleteAttribute('tangent');
-      }
-      const idx = geo.index;
-      if (idx) {
-        const arr = idx.array;
-        for (let i = 0; i < arr.length; i += 3) {
-          const tmp = arr[i + 1];
-          arr[i + 1] = arr[i + 2];
-          arr[i + 2] = tmp;
-        }
-        idx.needsUpdate = true;
-      } else if (pos) {
-        for (let i = 0; i < pos.count; i += 3) {
-          const x1 = pos.getX(i + 1), y1 = pos.getY(i + 1), z1 = pos.getZ(i + 1);
-          pos.setXYZ(i + 1, pos.getX(i + 2), pos.getY(i + 2), pos.getZ(i + 2));
-          pos.setXYZ(i + 2, x1, y1, z1);
-          if (norm) {
-            const nx1 = norm.getX(i + 1), ny1 = norm.getY(i + 1), nz1 = norm.getZ(i + 1);
-            norm.setXYZ(i + 1, norm.getX(i + 2), norm.getY(i + 2), norm.getZ(i + 2));
-            norm.setXYZ(i + 2, nx1, ny1, nz1);
+            idx.needsUpdate = true;
+          } else if (pos) {
+            for (let i = 0; i < pos.count; i += 3) {
+              const x1 = pos.getX(i + 1), y1 = pos.getY(i + 1), z1 = pos.getZ(i + 1);
+              pos.setXYZ(i + 1, pos.getX(i + 2), pos.getY(i + 2), pos.getZ(i + 2));
+              pos.setXYZ(i + 2, x1, y1, z1);
+              if (norm) {
+                const nx1 = norm.getX(i + 1), ny1 = norm.getY(i + 1), nz1 = norm.getZ(i + 1);
+                norm.setXYZ(i + 1, norm.getX(i + 2), norm.getY(i + 2), norm.getZ(i + 2));
+                norm.setXYZ(i + 2, nx1, ny1, nz1);
+              }
+            }
+            pos.needsUpdate = true;
+            if (norm) norm.needsUpdate = true;
           }
         }
-        pos.needsUpdate = true;
-        if (norm) norm.needsUpdate = true;
+        geo.computeBoundingBox();
+        geo.computeBoundingSphere();
+        return geo;
       }
-      geo.computeBoundingBox();
-      geo.computeBoundingSphere();
-      return geo;
-    }
 
   _assembleHighpolyRobot(parsed) {
-      const THREE = this.human.THREE;
-      const hb = parsed.getObjectByName('Humanbot_Highpoly');
-      if (!hb || !THREE) return parsed;
+          const THREE = this.human.THREE;
+          const hb = parsed.getObjectByName('Humanbot_Highpoly');
+          if (!hb || !THREE) return parsed;
 
-      parsed.updateMatrixWorld(true);
+          parsed.updateMatrixWorld(true);
 
-      // Discard incomplete/detached right-side group8 so we can mirror the intact armored left side cleanly
-      const brokenRight = parsed.getObjectByName('group8');
-      if (brokenRight && brokenRight.parent) {
-        brokenRight.traverse((o) => {
-          if (o.geometry) o.geometry.dispose?.();
-        });
-        brokenRight.parent.remove(brokenRight);
+          const brokenRight = parsed.getObjectByName('group8');
+          if (brokenRight && brokenRight.parent) {
+            brokenRight.traverse((o) => {
+              if (o.geometry) o.geometry.dispose?.();
+            });
+            brokenRight.parent.remove(brokenRight);
+          }
+
+          const P = {
+            pelvis:     [0, 96.0, -1.0],
+            lumbar:     [0, 108.0, -1.0],
+            thorax:     [0, 126.0, -2.0],
+            neck:       [0, 158.0, -4.5],
+            head:       [0, 166.0, -2.0],
+            leftArm:    [19.5, 146.5, -5.5],
+            leftElb:    [40.0, 125.0, -8.5],
+            leftWr:     [61.5, 102.0, -9.0],
+            rightArm:   [-19.5, 146.5, -5.5],
+            rightElb:   [-40.0, 125.0, -8.5],
+            rightWr:    [-61.5, 102.0, -9.0],
+            leftHip:    [13.0, 96.0, -1.0],
+            leftKnee:   [13.0, 51.0, -3.0],
+            leftAnkle:  [13.0, 10.0, -5.0],
+            rightHip:   [-13.0, 96.0, -1.0],
+            rightKnee:  [-13.0, 51.0, -3.0],
+            rightAnkle: [-13.0, 10.0, -5.0],
+          };
+
+          const rigRoot = new THREE.Group();
+          rigRoot.name = 'HighpolyRobot_Rigged';
+
+          const mkJoint = (name, pos, parentPos) => {
+            const g = new THREE.Group();
+            g.name = name;
+            g.position.set(pos[0] - parentPos[0], pos[1] - parentPos[1], pos[2] - parentPos[2]);
+            return g;
+          };
+
+          const jHips = mkJoint('mixamorigHips', P.pelvis, [0, 0, 0]);
+          const jSpine = mkJoint('mixamorigSpine', P.lumbar, P.pelvis);
+          const jThorax = mkJoint('mixamorigSpine2', P.thorax, P.lumbar);
+          const jNeck = mkJoint('mixamorigNeck', P.neck, P.thorax);
+          const jHead = mkJoint('mixamorigHead', P.head, P.neck);
+
+          const jLArm = mkJoint('mixamorigLeftArm', P.leftArm, P.thorax);
+          const jLElb = mkJoint('mixamorigLeftForeArm', P.leftElb, P.leftArm);
+          const jLWr = mkJoint('mixamorigLeftHand', P.leftWr, P.leftElb);
+
+          const jRArm = mkJoint('mixamorigRightArm', P.rightArm, P.thorax);
+          const jRElb = mkJoint('mixamorigRightForeArm', P.rightElb, P.rightArm);
+          const jRWr = mkJoint('mixamorigRightHand', P.rightWr, P.rightElb);
+
+          const jLHip = mkJoint('mixamorigLeftUpLeg', P.leftHip, P.pelvis);
+          const jLKn = mkJoint('mixamorigLeftLeg', P.leftKnee, P.leftHip);
+          const jLAn = mkJoint('mixamorigLeftFoot', P.leftAnkle, P.leftKnee);
+
+          const jRHip = mkJoint('mixamorigRightUpLeg', P.rightHip, P.pelvis);
+          const jRKn = mkJoint('mixamorigRightLeg', P.rightKnee, P.rightHip);
+          const jRAn = mkJoint('mixamorigRightFoot', P.rightAnkle, P.rightKnee);
+
+          rigRoot.add(jHips);
+          jHips.add(jSpine, jLHip, jRHip);
+          jSpine.add(jThorax);
+          jThorax.add(jNeck, jLArm, jRArm);
+          jNeck.add(jHead);
+          jLArm.add(jLElb); jLElb.add(jLWr);
+          jRArm.add(jRElb); jRElb.add(jRWr);
+          jLHip.add(jLKn); jLKn.add(jLAn);
+          jRHip.add(jRKn); jRKn.add(jRAn);
+
+          const attachGroupMeshes = (srcNames, targetGroup, pivotCm, mirrorGroup = null, mirrorPivotCm = null) => {
+            for (const sName of srcNames) {
+              const grp = parsed.getObjectByName(sName);
+              if (!grp) continue;
+              const collected = [];
+              grp.traverse((o) => { if (o.isMesh) collected.push(o); });
+              for (const m of collected) {
+                m.position.set(-pivotCm[0], -pivotCm[1], -pivotCm[2]);
+                targetGroup.add(m);
+                if (mirrorGroup && mirrorPivotCm) {
+                  const mGeo = this._mirrorGeometryX(m.geometry, true);
+                  const mMesh = new THREE.Mesh(mGeo, m.material);
+                  mMesh.name = `${m.name}_R`;
+                  mMesh.castShadow = true;
+                  mMesh.receiveShadow = true;
+                  mMesh.position.set(-mirrorPivotCm[0], -mirrorPivotCm[1], -mirrorPivotCm[2]);
+                  mirrorGroup.add(mMesh);
+                }
+              }
+            }
+          };
+
+          attachGroupMeshes(['M_Pelvis_Hi', 'SK_Pelvis_Hi'], jHips, P.pelvis);
+          attachGroupMeshes(['M_Torso_Hi', 'SK_Torso_Hi'], jSpine, P.lumbar);
+          attachGroupMeshes(['M_Chest_Hi', 'SK_Chest_Hi'], jThorax, P.thorax);
+          attachGroupMeshes(['SK_Head_Neck_Hi'], jNeck, P.neck);
+          attachGroupMeshes(['M_Mask_Hi', 'M_Head_Hi', 'SK_Head_Hi'], jHead, P.head);
+
+          attachGroupMeshes(['M_Arm_Upper_Hi', 'SK_Arm_Upper_Hi'], jLArm, P.leftArm, jRArm, P.rightArm);
+          attachGroupMeshes(['M_Arm_Lower_Hi', 'SK_Arm_Lower_Hi'], jLElb, P.leftElb, jRElb, P.rightElb);
+
+          const skHandGrp = parsed.getObjectByName('SK_Hand_Hi');
+          const riggedFingers = this._buildRobotHandFingers(skHandGrp, jLWr, P.leftWr, jRWr, P.rightWr);
+          if (!riggedFingers) {
+            attachGroupMeshes(['SK_Hand_Hi'], jLWr, P.leftWr, jRWr, P.rightWr);
+          }
+
+          attachGroupMeshes(['SK_Leg_Upper_Hi', 'M_Leg_Upper_Hi2'], jLHip, P.leftHip, jRHip, P.rightHip);
+          attachGroupMeshes(['M_Leg_Lower_Hi', 'SK_Leg_Lower_Hi'], jLKn, P.leftKnee, jRKn, P.rightKnee);
+          attachGroupMeshes(['SK_Foot_Hi'], jLAn, P.leftAnkle, jRAn, P.rightAnkle);
+
+          const proxyMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+          const pickProxies = [];
+          const addProxy = (grp, humanJoint, sx, sy, sz, ox, oy, oz) => {
+            const pm = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), proxyMat);
+            pm.position.set(ox, oy, oz);
+            pm.userData.isPickProxy = true;
+            pm.userData.jointName = humanJoint;
+            pm.userData.pickJointFn = () => humanJoint;
+            grp.add(pm);
+            pickProxies.push(pm);
+          };
+
+          addProxy(jHips, 'pelvis', 30, 22, 26, 0, 0, 0);
+          addProxy(jSpine, 'lumbar', 26, 20, 24, 0, 8, 0);
+          addProxy(jThorax, 'thorax', 40, 34, 34, 0, 18, -2);
+          addProxy(jNeck, 'neck', 12, 14, 14, 0, 4, 0);
+          addProxy(jHead, 'head', 20, 24, 22, 0, 10, 0);
+
+          addProxy(jLArm, 'leftShoulder', 26, 28, 18, 10, -11, -2);
+          addProxy(jLElb, 'leftElbow', 26, 28, 16, 11, -11, 0);
+          addProxy(jLWr, 'leftWrist', 16, 20, 16, 4, -7, 0);
+
+          addProxy(jRArm, 'rightShoulder', 26, 28, 18, -10, -11, -2);
+          addProxy(jRElb, 'rightElbow', 26, 28, 16, -11, -11, 0);
+          addProxy(jRWr, 'rightWrist', 16, 20, 16, -4, -7, 0);
+
+          addProxy(jLHip, 'leftHip', 18, 46, 22, 0, -23, 0);
+          addProxy(jLKn, 'leftKnee', 16, 42, 18, 0, -21, -2);
+          addProxy(jLAn, 'leftAnkle', 14, 14, 28, 0, -5, 0);
+
+          addProxy(jRHip, 'rightHip', 18, 46, 22, 0, -23, 0);
+          addProxy(jRKn, 'rightKnee', 16, 42, 18, 0, -21, -2);
+          addProxy(jRAn, 'rightAnkle', 14, 14, 28, 0, -5, 0);
+
+          rigRoot.userData.pickProxies = pickProxies;
+          rigRoot.userData.isAssembledHighpoly = true;
+          rigRoot.userData.hasArticulatedFingers = riggedFingers;
+          rigRoot.animations = parsed.animations || [];
+          return rigRoot;
+        }
+  _computeTposeWorldQuats(refAbduct = null) {
+        const THREE = this.human.THREE;
+        const D2R = Math.PI / 180;
+        const lDeg = refAbduct?.left ?? this._refAbductDeg?.left ?? 90;
+        const rDeg = refAbduct?.right ?? this._refAbductDeg?.right ?? 90;
+        const qId = new THREE.Quaternion();
+        const qL = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, lDeg * D2R, 'ZXY'));
+        const qR = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, -rDeg * D2R, 'ZXY'));
+
+        return {
+          pelvis: qId.clone(),
+          lumbar: qId.clone(),
+          thorax: qId.clone(),
+          neck: qId.clone(),
+          head: qId.clone(),
+          leftShoulder: qL.clone(),
+          leftElbow: qL.clone(),
+          leftWrist: qL.clone(),
+          rightShoulder: qR.clone(),
+          rightElbow: qR.clone(),
+          rightWrist: qR.clone(),
+          leftHip: qId.clone(),
+          leftKnee: qId.clone(),
+          leftAnkle: qId.clone(),
+          rightHip: qId.clone(),
+          rightKnee: qId.clone(),
+          rightAnkle: qId.clone(),
+        };
       }
+  resetModelPoseAndOffsets() {
+        this.explodeAmount = 0;
+        this.isolatedPartBone = null;
+        this.isolatedMeshName = null;
 
-      const P = {
-        pelvis:     [0, 96.0, -1.0],
-        lumbar:     [0, 108.0, -1.0],
-        thorax:     [0, 126.0, -2.0],
-        neck:       [0, 158.0, -4.5],
-        head:       [0, 166.0, -2.0],
-        leftArm:    [19.5, 146.5, -5.5],
-        leftElb:    [40.0, 125.0, -8.5],
-        leftWr:     [61.5, 102.0, -9.0],
-        rightArm:   [-19.5, 146.5, -5.5],
-        rightElb:   [-40.0, 125.0, -8.5],
-        rightWr:    [-61.5, 102.0, -9.0],
-        leftHip:    [13.0, 96.0, -1.0],
-        leftKnee:   [13.0, 51.0, -3.0],
-        leftAnkle:  [13.0, 10.0, -5.0],
-        rightHip:   [-13.0, 96.0, -1.0],
-        rightKnee:  [-13.0, 51.0, -3.0],
-        rightAnkle: [-13.0, 10.0, -5.0],
-      };
-
-      const rigRoot = new THREE.Group();
-      rigRoot.name = 'HighpolyRobot_Rigged';
-
-      const mkJoint = (name, pos, parentPos) => {
-        const g = new THREE.Group();
-        g.name = name;
-        g.position.set(pos[0] - parentPos[0], pos[1] - parentPos[1], pos[2] - parentPos[2]);
-        return g;
-      };
-
-      const jHips = mkJoint('mixamorigHips', P.pelvis, [0, 0, 0]);
-      const jSpine = mkJoint('mixamorigSpine', P.lumbar, P.pelvis);
-      const jThorax = mkJoint('mixamorigSpine2', P.thorax, P.lumbar);
-      const jNeck = mkJoint('mixamorigNeck', P.neck, P.thorax);
-      const jHead = mkJoint('mixamorigHead', P.head, P.neck);
-
-      const jLArm = mkJoint('mixamorigLeftArm', P.leftArm, P.thorax);
-      const jLElb = mkJoint('mixamorigLeftForeArm', P.leftElb, P.leftArm);
-      const jLWr = mkJoint('mixamorigLeftHand', P.leftWr, P.leftElb);
-
-      const jRArm = mkJoint('mixamorigRightArm', P.rightArm, P.thorax);
-      const jRElb = mkJoint('mixamorigRightForeArm', P.rightElb, P.rightArm);
-      const jRWr = mkJoint('mixamorigRightHand', P.rightWr, P.rightElb);
-
-      const jLHip = mkJoint('mixamorigLeftUpLeg', P.leftHip, P.pelvis);
-      const jLKn = mkJoint('mixamorigLeftLeg', P.leftKnee, P.leftHip);
-      const jLAn = mkJoint('mixamorigLeftFoot', P.leftAnkle, P.leftKnee);
-
-      const jRHip = mkJoint('mixamorigRightUpLeg', P.rightHip, P.pelvis);
-      const jRKn = mkJoint('mixamorigRightLeg', P.rightKnee, P.rightHip);
-      const jRAn = mkJoint('mixamorigRightFoot', P.rightAnkle, P.rightKnee);
-
-      rigRoot.add(jHips);
-      jHips.add(jSpine, jLHip, jRHip);
-      jSpine.add(jThorax);
-      jThorax.add(jNeck, jLArm, jRArm);
-      jNeck.add(jHead);
-      jLArm.add(jLElb); jLElb.add(jLWr);
-      jRArm.add(jRElb); jRElb.add(jRWr);
-      jLHip.add(jLKn); jLKn.add(jLAn);
-      jRHip.add(jRKn); jRKn.add(jRAn);
-
-      const attachGroupMeshes = (srcNames, targetGroup, pivotCm, mirrorGroup = null, mirrorPivotCm = null) => {
-        for (const sName of srcNames) {
-          const grp = parsed.getObjectByName(sName);
-          if (!grp) continue;
-          const collected = [];
-          grp.traverse((o) => { if (o.isMesh) collected.push(o); });
-          for (const m of collected) {
-            m.position.set(-pivotCm[0], -pivotCm[1], -pivotCm[2]);
-            targetGroup.add(m);
-            if (mirrorGroup && mirrorPivotCm) {
-              const mGeo = this._mirrorGeometryX(m.geometry);
-              const mMesh = new THREE.Mesh(mGeo, m.material);
-              mMesh.name = `${m.name}_R`;
-              mMesh.castShadow = true;
-              mMesh.receiveShadow = true;
-              mMesh.position.set(-mirrorPivotCm[0], -mirrorPivotCm[1], -mirrorPivotCm[2]);
-              mirrorGroup.add(mMesh);
+        for (const rec of this._cachedModels.values()) {
+          if (rec.activeAction) {
+            rec.activeAction.stop();
+          }
+          if (rec.fbxRoot && rec.mixamoBindLocalPos) {
+            for (const [bName, pos] of rec.mixamoBindLocalPos.entries()) {
+              const node = rec.fbxRoot.getObjectByName(bName);
+              if (node) node.position.copy(pos);
+            }
+          }
+          if (rec.fbxRoot && rec.mixamoBindLocalQuats) {
+            for (const [bName, q] of rec.mixamoBindLocalQuats.entries()) {
+              const node = rec.fbxRoot.getObjectByName(bName);
+              if (node) node.quaternion.copy(q);
+            }
+          }
+          for (const entry of (rec.meshes || [])) {
+            const m = entry.obj;
+            if (m && !m.isSkinnedMesh && m.userData?._fbxRestPos) {
+              m.position.copy(m.userData._fbxRestPos);
             }
           }
         }
-      };
+      }
 
-      attachGroupMeshes(['M_Pelvis_Hi', 'SK_Pelvis_Hi'], jHips, P.pelvis);
-      attachGroupMeshes(['M_Torso_Hi', 'SK_Torso_Hi'], jSpine, P.lumbar);
-      attachGroupMeshes(['M_Chest_Hi', 'SK_Chest_Hi'], jThorax, P.thorax);
-      attachGroupMeshes(['SK_Head_Neck_Hi'], jNeck, P.neck);
-      attachGroupMeshes(['M_Mask_Hi', 'M_Head_Hi', 'SK_Head_Hi'], jHead, P.head);
-
-      attachGroupMeshes(['M_Arm_Upper_Hi', 'SK_Arm_Upper_Hi'], jLArm, P.leftArm, jRArm, P.rightArm);
-      attachGroupMeshes(['M_Arm_Lower_Hi', 'SK_Arm_Lower_Hi'], jLElb, P.leftElb, jRElb, P.rightElb);
-      attachGroupMeshes(['SK_Hand_Hi'], jLWr, P.leftWr, jRWr, P.rightWr);
-
-      attachGroupMeshes(['SK_Leg_Upper_Hi', 'M_Leg_Upper_Hi2'], jLHip, P.leftHip, jRHip, P.rightHip);
-      attachGroupMeshes(['M_Leg_Lower_Hi', 'SK_Leg_Lower_Hi'], jLKn, P.leftKnee, jRKn, P.rightKnee);
-      attachGroupMeshes(['SK_Foot_Hi'], jLAn, P.leftAnkle, jRAn, P.rightAnkle);
-
-      // Lightweight invisible proxy boxes for instant 0.1ms 3D raycast limb picking
-      const proxyMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
-      const pickProxies = [];
-      const addProxy = (grp, humanJoint, sx, sy, sz, ox, oy, oz) => {
-        const pm = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), proxyMat);
-        pm.position.set(ox, oy, oz);
-        pm.userData.isPickProxy = true;
-        pm.userData.jointName = humanJoint;
-        pm.userData.pickJointFn = () => humanJoint;
-        grp.add(pm);
-        pickProxies.push(pm);
-      };
-
-      addProxy(jHips, 'pelvis', 30, 22, 26, 0, 0, 0);
-      addProxy(jSpine, 'lumbar', 26, 20, 24, 0, 8, 0);
-      addProxy(jThorax, 'thorax', 40, 34, 34, 0, 18, -2);
-      addProxy(jNeck, 'neck', 12, 14, 14, 0, 4, 0);
-      addProxy(jHead, 'head', 20, 24, 22, 0, 10, 0);
-
-      addProxy(jLArm, 'leftShoulder', 26, 28, 18, 10, -11, -2);
-      addProxy(jLElb, 'leftElbow', 26, 28, 16, 11, -11, 0);
-      addProxy(jLWr, 'leftWrist', 16, 20, 16, 4, -7, 0);
-
-      addProxy(jRArm, 'rightShoulder', 26, 28, 18, -10, -11, -2);
-      addProxy(jRElb, 'rightElbow', 26, 28, 16, -11, -11, 0);
-      addProxy(jRWr, 'rightWrist', 16, 20, 16, -4, -7, 0);
-
-      addProxy(jLHip, 'leftHip', 18, 46, 22, 0, -23, 0);
-      addProxy(jLKn, 'leftKnee', 16, 42, 18, 0, -21, -2);
-      addProxy(jLAn, 'leftAnkle', 14, 14, 28, 0, -5, 0);
-
-      addProxy(jRHip, 'rightHip', 18, 46, 22, 0, -23, 0);
-      addProxy(jRKn, 'rightKnee', 16, 42, 18, 0, -21, -2);
-      addProxy(jRAn, 'rightAnkle', 14, 14, 28, 0, -5, 0);
-
-      rigRoot.userData.pickProxies = pickProxies;
-      rigRoot.userData.isAssembledHighpoly = true;
-      rigRoot.animations = parsed.animations || [];
-      return rigRoot;
-    }
-
-  _computeTposeWorldQuats(refAbduct = null) {
-      const THREE = this.human.THREE;
-      const D2R = Math.PI / 180;
-      const lDeg = refAbduct?.left ?? this._refAbductDeg?.left ?? 90;
-      const rDeg = refAbduct?.right ?? this._refAbductDeg?.right ?? 90;
-      const qId = new THREE.Quaternion();
-      const qL = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, lDeg * D2R, 'ZXY'));
-      const qR = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, -rDeg * D2R, 'ZXY'));
-
-      return {
-        pelvis: qId.clone(),
-        lumbar: qId.clone(),
-        thorax: qId.clone(),
-        neck: qId.clone(),
-        head: qId.clone(),
-        leftShoulder: qL.clone(),
-        leftElbow: qL.clone(),
-        leftWrist: qL.clone(),
-        rightShoulder: qR.clone(),
-        rightElbow: qR.clone(),
-        rightWrist: qR.clone(),
-        leftHip: qId.clone(),
-        leftKnee: qId.clone(),
-        leftAnkle: qId.clone(),
-        rightHip: qId.clone(),
-        rightKnee: qId.clone(),
-        rightAnkle: qId.clone(),
-      };
-    }
-
-  resetModelPoseAndOffsets() {
-      this.explodeAmount = 0;
-      this.isolatedPartBone = null;
-      this.isolatedMeshName = null;
-
-      for (const rec of this._cachedModels.values()) {
-        if (rec.activeAction) {
-          rec.activeAction.stop();
-        }
-        if (rec.fbxRoot && rec.mixamoBindLocalPos) {
-          for (const [bName, pos] of rec.mixamoBindLocalPos.entries()) {
-            const node = rec.fbxRoot.getObjectByName(bName);
-            if (node) node.position.copy(pos);
+  _restoreRecordRefs(record) {
+          this._humanTposeWorldQuats = null;
+          if (!record) {
+            this.activeModelKey = null;
+            this.fileName = null;
+            this.fbxRoot = null;
+            this.skeletonHelper = null;
+            this.rawBounds = null;
+            this.autoScale = 1.0;
+            this.meshes = [];
+            this.bones = [];
+            this.boneMap = {};
+            this._reverseBoneMap = {};
+            this._fingerBoneCache = {};
+            this._pickProxies = [];
+            this._mixamoBindWorldQuats = new Map();
+            this._mixamoBindLocalPos = new Map();
+            this._mixamoBindLocalQuats = new Map();
+            this._mixamoBindHipWorldPos = null;
+            this._refAbductDeg = { left: 90, right: 90 };
+            this._refArmDirs = null;
+            this.partStats = [];
+            this._partMeshes = [];
+            this.clips = [];
+            this.mixer = null;
+            this.activeClipIdx = 0;
+            this.activeAction = null;
+            this.trackSummaries = [];
+            this._colorGroups = null;
+            this.rawSceneSnapshot = null;
+            return;
           }
+          this.activeModelKey = record.key;
+          this.fileName = record.fileName;
+          this.fbxRoot = record.fbxRoot;
+          this.skeletonHelper = record.skeletonHelper;
+          this.rawBounds = record.rawBounds;
+          this.autoScale = record.autoScale;
+          this.meshes = record.meshes;
+          this.bones = record.bones;
+          this.boneMap = record.boneMap;
+          this._reverseBoneMap = record.reverseBoneMap;
+          this._fingerBoneCache = record.fingerBoneCache;
+          this._pickProxies = record.pickProxies || [];
+          this._mixamoBindWorldQuats = new Map(record.mixamoBindWorldQuats);
+          this._mixamoBindLocalPos = new Map(record.mixamoBindLocalPos);
+          this._mixamoBindLocalQuats = new Map(record.mixamoBindLocalQuats);
+          this._mixamoBindHipWorldPos = record.mixamoBindHipWorldPos ? record.mixamoBindHipWorldPos.clone() : null;
+          this._refAbductDeg = { ...record.refAbductDeg };
+          this._refArmDirs = record.refArmDirs ? { ...record.refArmDirs } : null;
+          this.partStats = record.partStats;
+          this._partMeshes = record.partMeshes;
+          this.clips = record.clips;
+          this.mixer = record.mixer;
+          this.activeClipIdx = record.activeClipIdx;
+          this.activeAction = record.activeAction;
+          this.trackSummaries = record.trackSummaries;
+          this._colorGroups = record.colorGroups || null;
+          this.rawSceneSnapshot = record.rawSceneSnapshot || null;
         }
-        if (rec.fbxRoot && rec.mixamoBindLocalQuats) {
-          for (const [bName, q] of rec.mixamoBindLocalQuats.entries()) {
-            const node = rec.fbxRoot.getObjectByName(bName);
-            if (node) node.quaternion.copy(q);
+  _syncVisibility() {
+        const wantHuman = this.displayBody === 'human' || this.displayBody === 'both';
+        const wantRobot = (this.displayBody === 'robot' || this.displayBody === 'both') && Boolean(this.activeModelKey);
+
+        this.hideHuman = !wantHuman;
+        this.hideFBX = !wantRobot;
+
+        if (this.human) {
+          this.human._hideParametricBody = this.hideHuman;
+          this.human._refreshSelectedVisuals?.();
+        }
+
+        if (this.containerGroup) {
+          this.containerGroup.visible = wantRobot;
+        }
+
+        for (const rec of this._cachedModels.values()) {
+          const isAct = wantRobot && rec.key === this.activeModelKey;
+          if (rec.modelGroup) rec.modelGroup.visible = isAct;
+          if (rec.skeletonHelper) rec.skeletonHelper.visible = isAct && Boolean(this.showSkeleton);
+        }
+
+        this._applyShadingStates();
+        this.human?.gizmo?.refresh?.();
+      }
+
+  getAnimationCatalog() {
+        const list = [];
+        const seen = new Set();
+
+        const formatClipName = (rawName, sourceKey, idx) => {
+          const cleaned = String(rawName || '').trim();
+          if (!cleaned || cleaned.toLowerCase() === 'mixamo.com' || cleaned.toLowerCase() === 'take 001') {
+            return sourceKey === 'maleBot' ? 'Samba Dance' : `Animation ${idx + 1}`;
           }
+          return cleaned
+            .replace(/^mixamo\.com\|?/i, '')
+            .replace(/_/g, ' ')
+            .replace(/\b\w/g, (ch) => ch.toUpperCase());
+        };
+
+        const maleRec = this._cachedModels.get('maleBot');
+        if (maleRec && maleRec.clips.length > 0) {
+          maleRec.clips.forEach((c, idx) => {
+            const id = `maleBot:${idx}`;
+            seen.add(id);
+            list.push({
+              id,
+              label: idx === 0 ? 'Samba Dance' : formatClipName(c.name, 'maleBot', idx),
+              sourceKey: 'maleBot',
+              clipIndex: idx,
+              duration: c.duration,
+            });
+          });
+        } else {
+          seen.add('maleBot:0');
+          list.push({
+            id: 'maleBot:0',
+            label: 'Samba Dance',
+            sourceKey: 'maleBot',
+            clipIndex: 0,
+            duration: null,
+          });
         }
-        for (const entry of (rec.meshes || [])) {
+
+        const femaleRec = this._cachedModels.get('femaleBot');
+        if (femaleRec && femaleRec.clips.length > 0) {
+          femaleRec.clips.forEach((c, idx) => {
+            const id = `femaleBot:${idx}`;
+            seen.add(id);
+            list.push({
+              id,
+              label: formatClipName(c.name, 'femaleBot', idx),
+              sourceKey: 'femaleBot',
+              clipIndex: idx,
+              duration: c.duration,
+            });
+          });
+        } else {
+          seen.add('femaleBot:load');
+          list.push({
+            id: 'femaleBot:load',
+            label: 'Load Mixamo Clips (Walk / Run / Idle...)',
+            sourceKey: 'femaleBot',
+            clipIndex: 0,
+            duration: null,
+            isLazyLoader: true,
+          });
+        }
+
+        for (const rec of this._cachedModels.values()) {
+          if (rec.key === 'maleBot' || rec.key === 'femaleBot') continue;
+          (rec.clips || []).forEach((c, idx) => {
+            const id = `${rec.key}:${idx}`;
+            if (seen.has(id)) return;
+            seen.add(id);
+            list.push({
+              id,
+              label: formatClipName(c.name, rec.key, idx),
+              sourceKey: rec.key,
+              clipIndex: idx,
+              duration: c.duration,
+            });
+          });
+        }
+
+        return list;
+      }
+
+  async preloadAnimationSources() {
+        if (this._preloadPromise) return this._preloadPromise;
+        this._preloadPromise = (async () => {
+          await Promise.allSettled([
+            this.loadDefaultSamba({ activate: false }),
+            this.loadDefaultXbot({ activate: false }),
+          ]);
+          this.human.ui?.syncFigureBar?.();
+          return this.getAnimationCatalog();
+        })();
+        return this._preloadPromise;
+      }
+
+  async playAnimation(animId = 'maleBot:0') {
+        this._ensureUpdateHook();
+        const [sourceKey, idxStr] = String(animId || 'maleBot:0').split(':');
+        const clipIndex = idxStr === 'load' ? 0 : Math.max(0, parseInt(idxStr || '0', 10) || 0);
+
+        if (!this._cachedModels.has(sourceKey)) {
+          if (sourceKey === 'femaleBot') await this.loadDefaultXbot({ activate: false });
+          else if (sourceKey === 'highpolyBot') await this.loadDefaultRobot({ activate: false });
+          else await this.loadDefaultSamba({ activate: false });
+        }
+
+        const driverRec = this._cachedModels.get(sourceKey);
+        if (!driverRec || !driverRec.clips || driverRec.clips.length === 0) {
+          return false;
+        }
+
+        const safeIdx = Math.min(clipIndex, driverRec.clips.length - 1);
+        const THREE = this.human.THREE;
+        if (driverRec.activeAction) driverRec.activeAction.stop();
+        const clip = driverRec.clips[safeIdx];
+        driverRec.activeClipIdx = safeIdx;
+        driverRec.activeAction = driverRec.mixer.clipAction(clip);
+        driverRec.activeAction.reset();
+        driverRec.activeAction.setLoop(THREE.LoopRepeat, Infinity);
+        driverRec.activeAction.play();
+        driverRec.mixer.setTime(0);
+
+        if (driverRec.key === this.activeModelKey) {
+          this.activeClipIdx = safeIdx;
+          this.activeAction = driverRec.activeAction;
+          this._analyzeClipTracks(clip);
+        }
+
+        this._animDriverKey = driverRec.key;
+        this._activeAnimId = `${driverRec.key}:${safeIdx}`;
+        this.displayBody = (this.human.figureModel || 'sculpted') === 'sculpted' ? 'human' : 'robot';
+        this.setControlMode('dance');
+        this.human.ui?.syncFigureBar?.();
+        return true;
+      }
+
+  _buildColorGroupsForMeshes(meshEntries) {
+        const matStats = new Map();
+        for (const entry of (meshEntries || [])) {
           const m = entry.obj;
-          if (m && !m.isSkinnedMesh && m.userData?._fbxRestPos) {
-            m.position.copy(m.userData._fbxRestPos);
+          if (!m || !m.material) continue;
+          const mats = Array.isArray(m.material) ? m.material : [m.material];
+          for (const mat of mats) {
+            if (!mat || !mat.color || !mat.color.isColor) continue;
+            if (!mat.userData) mat.userData = {};
+            if (mat.userData._origColorHex === undefined) {
+              mat.userData._origColorHex = mat.color.getHex();
+            }
+            const rec = matStats.get(mat) || {
+              mat,
+              origHex: mat.userData._origColorHex,
+              tris: 0,
+              meshes: new Set(),
+            };
+            rec.tris += entry.triangles || 1;
+            rec.meshes.add(m);
+            matStats.set(mat, rec);
           }
+        }
+
+        const items = Array.from(matStats.values()).sort((a, b) => b.tris - a.tris);
+        if (items.length === 0) return [];
+
+        const toRgb = (hex) => [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255];
+        const dist2 = (h1, h2) => {
+          const a = toRgb(h1);
+          const b = toRgb(h2);
+          return (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
+        };
+
+        if (items.length === 1) {
+          return [{
+            label: 'Primary Color',
+            hex: `#${items[0].mat.color.getHexString()}`,
+            origHex: `#${items[0].origHex.toString(16).padStart(6, '0')}`,
+            materials: [items[0].mat],
+            triCount: items[0].tris,
+          }];
+        }
+
+        const seed1 = items[0].origHex;
+        let seed2 = items[1].origHex;
+        let bestScore = -1;
+        for (let i = 1; i < items.length; i++) {
+          const score = dist2(seed1, items[i].origHex) * Math.log2(2 + items[i].tris);
+          if (score > bestScore) {
+            bestScore = score;
+            seed2 = items[i].origHex;
+          }
+        }
+
+        const groupA = { label: 'Primary Color', materials: [], triCount: 0, repMat: items[0].mat, origHexNum: seed1 };
+        const groupB = { label: 'Secondary Color', materials: [], triCount: 0, repMat: null, origHexNum: seed2 };
+
+        for (const it of items) {
+          const dA = dist2(it.origHex, seed1);
+          const dB = dist2(it.origHex, seed2);
+          const target = dA <= dB ? groupA : groupB;
+          target.materials.push(it.mat);
+          target.triCount += it.tris;
+          if (!target.repMat) target.repMat = it.mat;
+        }
+
+        const groups = [groupA, groupB].filter((g) => g.materials.length > 0);
+        groups.sort((a, b) => b.triCount - a.triCount);
+        if (groups[0]) groups[0].label = 'Primary Color';
+        if (groups[1]) groups[1].label = 'Secondary Color';
+
+        return groups.map((g) => ({
+          label: g.label,
+          hex: `#${g.repMat.color.getHexString()}`,
+          origHex: `#${g.origHexNum.toString(16).padStart(6, '0')}`,
+          materials: g.materials,
+          triCount: g.triCount,
+        }));
+      }
+
+  getColorGroups() {
+        const rec = this._cachedModels.get(this.activeModelKey);
+        if (!rec) return [];
+        if (!rec.colorGroups) {
+          rec.colorGroups = this._buildColorGroupsForMeshes(rec.meshes);
+        }
+        this._colorGroups = rec.colorGroups;
+        return rec.colorGroups;
+      }
+
+  setGroupColor(groupIdx, cssOrHex) {
+        const groups = this.getColorGroups();
+        const grp = groups[groupIdx];
+        const THREE = this.human?.THREE;
+        if (!grp || !THREE) return false;
+        const col = new THREE.Color(cssOrHex);
+        for (const mat of grp.materials) {
+          mat.color.copy(col);
+          mat.needsUpdate = true;
+        }
+        grp.hex = `#${col.getHexString()}`;
+        return true;
+      }
+
+  resetColors() {
+        const groups = this.getColorGroups();
+        const THREE = this.human?.THREE;
+        if (!THREE) return;
+        for (const grp of groups) {
+          for (const mat of grp.materials) {
+            const orig = mat.userData?._origColorHex;
+            if (orig !== undefined) {
+              mat.color.setHex(orig);
+              mat.needsUpdate = true;
+            }
+          }
+          grp.hex = grp.origHex;
         }
       }
-    }
+
+  _analyzeMeshIslands(THREE, mesh) {
+        const geo = mesh?.geometry;
+        const pos = geo?.attributes?.position;
+        if (!pos || pos.count === 0 || !THREE) return [];
+
+        mesh.updateMatrixWorld(true);
+        const idx = geo.index;
+        const triCount = idx ? Math.floor(idx.count / 3) : Math.floor(pos.count / 3);
+        if (triCount === 0) return [];
+        if (triCount > 150000) {
+          return [{ note: 'skipped_too_dense', triCount }];
+        }
+
+        const box = new THREE.Box3().setFromObject(mesh);
+        const sz = box.isEmpty() ? new THREE.Vector3(1, 1, 1) : box.getSize(new THREE.Vector3());
+        const qStep = Math.max(1e-4, Math.max(sz.x, sz.y, sz.z) / 2000);
+
+        const v = new THREE.Vector3();
+        const uniqueMap = new Map();
+        const canon = new Int32Array(pos.count);
+        let uniqueCount = 0;
+
+        for (let i = 0; i < pos.count; i++) {
+          v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+          const key = `${Math.round(v.x / qStep)},${Math.round(v.y / qStep)},${Math.round(v.z / qStep)}`;
+          let id = uniqueMap.get(key);
+          if (id === undefined) {
+            id = uniqueCount++;
+            uniqueMap.set(key, id);
+          }
+          canon[i] = id;
+        }
+
+        const parent = new Int32Array(uniqueCount);
+        for (let i = 0; i < uniqueCount; i++) parent[i] = i;
+
+        const find = (x) => {
+          while (parent[x] !== x) {
+            parent[x] = parent[parent[x]];
+            x = parent[x];
+          }
+          return x;
+        };
+        const union = (a, b) => {
+          const ra = find(a);
+          const rb = find(b);
+          if (ra !== rb) parent[rb] = ra;
+        };
+
+        for (let t = 0; t < triCount; t++) {
+          const i0 = idx ? idx.getX(t * 3) : t * 3;
+          const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
+          const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+          union(canon[i0], canon[i1]);
+          union(canon[i0], canon[i2]);
+        }
+
+        const comps = new Map();
+        const round3 = (n) => +n.toFixed(3);
+        for (let t = 0; t < triCount; t++) {
+          const i0 = idx ? idx.getX(t * 3) : t * 3;
+          const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
+          const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+          const rootId = find(canon[i0]);
+          let comp = comps.get(rootId);
+          if (!comp) {
+            comp = {
+              tris: 0,
+              minX: Infinity, minY: Infinity, minZ: Infinity,
+              maxX: -Infinity, maxY: -Infinity, maxZ: -Infinity,
+            };
+            comps.set(rootId, comp);
+          }
+          comp.tris += 1;
+          for (const vi of [i0, i1, i2]) {
+            v.fromBufferAttribute(pos, vi).applyMatrix4(mesh.matrixWorld);
+            if (v.x < comp.minX) comp.minX = v.x;
+            if (v.y < comp.minY) comp.minY = v.y;
+            if (v.z < comp.minZ) comp.minZ = v.z;
+            if (v.x > comp.maxX) comp.maxX = v.x;
+            if (v.y > comp.maxY) comp.maxY = v.y;
+            if (v.z > comp.maxZ) comp.maxZ = v.z;
+          }
+        }
+
+        return Array.from(comps.values())
+          .sort((a, b) => b.tris - a.tris)
+          .slice(0, 60)
+          .map((c, idxNum) => ({
+            island: idxNum,
+            tris: c.tris,
+            min: [round3(c.minX), round3(c.minY), round3(c.minZ)],
+            max: [round3(c.maxX), round3(c.maxY), round3(c.maxZ)],
+            center: [round3((c.minX + c.maxX) * 0.5), round3((c.minY + c.maxY) * 0.5), round3((c.minZ + c.maxZ) * 0.5)],
+            size: [round3(c.maxX - c.minX), round3(c.maxY - c.minY), round3(c.maxZ - c.minZ)],
+          }));
+      }
+
+  _captureRawSceneSnapshot(parsed, fileName = 'model.glb') {
+        const THREE = this.human?.THREE;
+        if (!THREE || !parsed) return null;
+
+        parsed.updateMatrixWorld(true);
+        const round3 = (n) => +Number(n || 0).toFixed(3);
+        const wholeBox = new THREE.Box3().setFromObject(parsed);
+        const box = new THREE.Box3();
+
+        const nodes = [];
+        const handInspection = [];
+        let totalNodes = 0;
+        let totalMeshes = 0;
+        let totalBones = 0;
+
+        const walk = (obj, depth, inHandSubtree = false) => {
+          totalNodes++;
+          if (obj.isBone) totalBones++;
+          if (obj.isMesh) totalMeshes++;
+
+          const nm = obj.name || '';
+          const isHandInteresting = inHandSubtree || /hand|finger|thumb|index|middle|ring|pinky|palm|wrist|group8/i.test(nm);
+
+          if (nodes.length < 280) {
+            const rec = {
+              name: nm || `(${obj.type})`,
+              type: obj.type,
+              parent: obj.parent?.name || null,
+              depth,
+              localPos: [round3(obj.position.x), round3(obj.position.y), round3(obj.position.z)],
+            };
+
+            if (obj.isMesh && obj.geometry) {
+              const pos = obj.geometry.attributes.position;
+              const idx = obj.geometry.index;
+              const tris = idx ? Math.floor(idx.count / 3) : Math.floor((pos?.count || 0) / 3);
+              box.setFromObject(obj);
+              const ctr = box.isEmpty() ? new THREE.Vector3() : box.getCenter(new THREE.Vector3());
+              const sz = box.isEmpty() ? new THREE.Vector3() : box.getSize(new THREE.Vector3());
+              const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+
+              rec.tris = tris;
+              rec.isSkinned = Boolean(obj.isSkinnedMesh);
+              rec.boneCount = obj.skeleton?.bones?.length || 0;
+              rec.morphTargets = obj.morphTargetInfluences?.length || 0;
+              rec.worldCenter = [round3(ctr.x), round3(ctr.y), round3(ctr.z)];
+              rec.worldSize = [round3(sz.x), round3(sz.y), round3(sz.z)];
+              rec.materials = mats.filter(Boolean).map((m) => m.name || m.type);
+              if (obj.geometry.groups?.length) rec.geoGroups = obj.geometry.groups.length;
+            }
+            nodes.push(rec);
+          }
+
+          if (obj.isMesh && isHandInteresting && handInspection.length < 16) {
+            const islands = this._analyzeMeshIslands(THREE, obj);
+            box.setFromObject(obj);
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            handInspection.push({
+              meshName: nm || '(unnamed)',
+              parentName: obj.parent?.name || null,
+              isSkinned: Boolean(obj.isSkinnedMesh),
+              skinBones: obj.skeleton?.bones?.map((b) => b.name).slice(0, 60) || [],
+              materials: mats.filter(Boolean).map((m) => ({
+                name: m.name || '(mat)',
+                color: m.color ? `#${m.color.getHexString()}` : null,
+              })),
+              worldBounds: box.isEmpty() ? null : {
+                min: [round3(box.min.x), round3(box.min.y), round3(box.min.z)],
+                max: [round3(box.max.x), round3(box.max.y), round3(box.max.z)],
+              },
+              islandCount: islands.length,
+              islands,
+            });
+          }
+
+          for (const ch of obj.children) {
+            walk(ch, depth + 1, isHandInteresting);
+          }
+        };
+
+        walk(parsed, 0, false);
+
+        return {
+          type: 'raw-glb-diagnostic',
+          fileName,
+          totalNodes,
+          totalMeshes,
+          totalBones,
+          totalBounds: wholeBox.isEmpty() ? null : {
+            min: wholeBox.min.toArray().map(round3),
+            max: wholeBox.max.toArray().map(round3),
+            size: wholeBox.getSize(new THREE.Vector3()).toArray().map(round3),
+          },
+          animations: (parsed.animations || []).map((c, i) => ({
+            index: i,
+            name: c.name,
+            duration: round3(c.duration),
+            tracks: c.tracks?.length || 0,
+          })),
+          nodes,
+          handInspection,
+        };
+      }
+
+  async copyRawRobotDiagnosticJSON() {
+        if (!this._cachedModels.has('highpolyBot') && this.human?.figureModel === 'highpolyBot') {
+          await this.loadDefaultRobot({ activate: true });
+        } else if (!this.rawSceneSnapshot && !this._cachedModels.has('highpolyBot')) {
+          await this.loadDefaultRobot({ activate: false });
+        }
+        const rec = this._cachedModels.get(this.activeModelKey) || this._cachedModels.get('highpolyBot');
+        const snap = rec?.rawSceneSnapshot || this.rawSceneSnapshot || this.buildAnalysisReport();
+        const json = JSON.stringify(snap, null, 2);
+        try {
+          await navigator.clipboard.writeText(json);
+          this._setStatus(`✓ Copied Raw Robot GLB JSON (${Math.round(json.length / 1024)} KB) to clipboard!`);
+          return { copied: true, sizeKb: Math.round(json.length / 1024), json };
+        } catch (err) {
+          console.log('[FBXExplorer Raw Robot JSON]', json);
+          this._setStatus('Clipboard blocked; logged Raw Robot JSON to console.');
+          return { copied: false, sizeKb: Math.round(json.length / 1024), json };
+        }
+      }
+
+  _buildRobotHandFingers(skHandGrp, jLWr, leftWrCm, jRWr, rightWrCm) {
+        const THREE = this.human?.THREE;
+        if (!THREE || !skHandGrp || !jLWr || !jRWr) return false;
+
+        const meshes = [];
+        skHandGrp.traverse((o) => { if (o.isMesh && o.geometry) meshes.push(o); });
+        if (meshes.length === 0) return false;
+
+        meshes[0].updateMatrixWorld(true);
+        const mWorld = meshes[0].matrixWorld.clone();
+        const mWorldInv = mWorld.clone().invert();
+        const pLeftWr = new THREE.Vector3(leftWrCm[0], leftWrCm[1], leftWrCm[2]);
+        const pRightWr = new THREE.Vector3(rightWrCm[0], rightWrCm[1], rightWrCm[2]);
+
+        const xAxisL = new THREE.Vector3(1, 0, 0).transformDirection(mWorldInv).normalize();
+        const yAxisL = new THREE.Vector3(0, 1, 0).transformDirection(mWorldInv).normalize();
+        const zAxisL = new THREE.Vector3().crossVectors(xAxisL, yAxisL).normalize();
+        xAxisL.crossVectors(yAxisL, zAxisL).normalize();
+        const qBasisL = new THREE.Quaternion().setFromRotationMatrix(
+          new THREE.Matrix4().makeBasis(xAxisL, yAxisL, zAxisL)
+        );
+        const qBasisLInv = qBasisL.clone().invert();
+
+        const xAxisR = new THREE.Vector3(xAxisL.x, -xAxisL.y, -xAxisL.z).normalize();
+        const yAxisR = new THREE.Vector3(-yAxisL.x, yAxisL.y, yAxisL.z).normalize();
+        const zAxisR = new THREE.Vector3().crossVectors(xAxisR, yAxisR).normalize();
+        const qBasisR = new THREE.Quaternion().setFromRotationMatrix(
+          new THREE.Matrix4().makeBasis(xAxisR, yAxisR, zAxisR)
+        );
+        const qBasisRInv = qBasisR.clone().invert();
+
+        const FINGER_PIVOTS = {
+          Thumb1:  { parent: null,      world: [33.1, 93.8, -0.4] },
+          Thumb2:  { parent: 'Thumb1',  world: [31.9, 90.5,  1.5] },
+          Thumb3:  { parent: 'Thumb2',  world: [31.0, 87.7,  3.6] },
+          Index1:  { parent: null,      world: [35.6, 85.4,  1.3] },
+          Index2:  { parent: 'Index1',  world: [34.8, 81.6,  2.3] },
+          Index3:  { parent: 'Index2',  world: [33.8, 78.5,  3.1] },
+          Middle1: { parent: null,      world: [36.3, 84.8, -0.9] },
+          Middle2: { parent: 'Middle1', world: [35.6, 80.9, -0.1] },
+          Middle3: { parent: 'Middle2', world: [34.6, 77.1,  0.6] },
+          Ring1:   { parent: null,      world: [36.9, 84.4, -3.4] },
+          Ring2:   { parent: 'Ring1',   world: [36.2, 80.4, -2.9] },
+          Ring3:   { parent: 'Ring2',   world: [35.3, 77.2, -2.5] },
+          Pinky1:  { parent: null,      world: [37.2, 84.2, -5.7] },
+          Pinky2:  { parent: 'Pinky1',  world: [36.6, 80.9, -5.5] },
+          Pinky3:  { parent: 'Pinky2',  world: [36.0, 78.2, -5.4] },
+        };
+
+        const pivL = {};
+        const pivR = {};
+        const nodesL = {};
+        const nodesR = {};
+
+        for (const [fKey, spec] of Object.entries(FINGER_PIVOTS)) {
+          pivL[fKey] = new THREE.Vector3(...spec.world).applyMatrix4(mWorldInv).sub(pLeftWr);
+          pivR[fKey] = new THREE.Vector3(-pivL[fKey].x, pivL[fKey].y, pivL[fKey].z);
+        }
+
+        for (const [fKey, spec] of Object.entries(FINGER_PIVOTS)) {
+          const nL = new THREE.Group();
+          nL.name = `mixamorigLeftHand${fKey}`;
+          const nR = new THREE.Group();
+          nR.name = `mixamorigRightHand${fKey}`;
+
+          if (!spec.parent) {
+            nL.position.copy(pivL[fKey]);
+            nL.quaternion.copy(qBasisL);
+            jLWr.add(nL);
+
+            nR.position.copy(pivR[fKey]);
+            nR.quaternion.copy(qBasisR);
+            jRWr.add(nR);
+          } else {
+            nL.position.copy(pivL[fKey]).sub(pivL[spec.parent]).applyQuaternion(qBasisLInv);
+            nodesL[spec.parent].add(nL);
+
+            nR.position.copy(pivR[fKey]).sub(pivR[spec.parent]).applyQuaternion(qBasisRInv);
+            nodesR[spec.parent].add(nR);
+          }
+          nodesL[fKey] = nL;
+          nodesR[fKey] = nR;
+        }
+
+        const classifyIsland = (cx, cy, cz, tris) => {
+          if (tris > 3500 || cy >= 94.4 || (cy >= 90.0 && cx >= 33.4) || cz < -6.75 || (cx > 36.8 && cy > 85.8)) {
+            return 'palm';
+          }
+          if (cx < 33.5 && cy >= 85.0) {
+            if (cy >= 90.8) return 'Thumb1';
+            if (cy >= 87.5) return 'Thumb2';
+            return 'Thumb3';
+          }
+          if (cy < 87.0) {
+            if (cz >= 0.8) return cy >= 81.4 ? 'Index1' : (cy >= 78.2 ? 'Index2' : 'Index3');
+            if (cz >= -1.5) return cy >= 80.6 ? 'Middle1' : (cy >= 76.9 ? 'Middle2' : 'Middle3');
+            if (cz >= -4.2) return cy >= 80.2 ? 'Ring1' : (cy >= 76.8 ? 'Ring2' : 'Ring3');
+            return cy >= 80.6 ? 'Pinky1' : (cy >= 78.1 ? 'Pinky2' : 'Pinky3');
+          }
+          return 'palm';
+        };
+
+        const v = new THREE.Vector3();
+        const vW = new THREE.Vector3();
+        const nVec = new THREE.Vector3();
+
+        for (const m of meshes) {
+          const geo = m.geometry;
+          const pos = geo.attributes.position;
+          const norm = geo.attributes.normal;
+          const uv = geo.attributes.uv;
+          if (!pos) continue;
+
+          m.updateMatrixWorld(true);
+          const mw = m.matrixWorld;
+          const idx = geo.index;
+          const triCount = idx ? Math.floor(idx.count / 3) : Math.floor(pos.count / 3);
+          if (triCount === 0) continue;
+
+          const box = new THREE.Box3().setFromObject(m);
+          const sz = box.isEmpty() ? new THREE.Vector3(1, 1, 1) : box.getSize(new THREE.Vector3());
+          const qStep = Math.max(1e-4, Math.max(sz.x, sz.y, sz.z) / 2000);
+
+          const uniqueMap = new Map();
+          const canon = new Int32Array(pos.count);
+          let uniqueCount = 0;
+
+          for (let i = 0; i < pos.count; i++) {
+            vW.fromBufferAttribute(pos, i).applyMatrix4(mw);
+            const key = `${Math.round(vW.x / qStep)},${Math.round(vW.y / qStep)},${Math.round(vW.z / qStep)}`;
+            let id = uniqueMap.get(key);
+            if (id === undefined) {
+              id = uniqueCount++;
+              uniqueMap.set(key, id);
+            }
+            canon[i] = id;
+          }
+
+          const parent = new Int32Array(uniqueCount);
+          for (let i = 0; i < uniqueCount; i++) parent[i] = i;
+          const find = (x) => {
+            while (parent[x] !== x) {
+              parent[x] = parent[parent[x]];
+              x = parent[x];
+            }
+            return x;
+          };
+          const union = (a, b) => {
+            const ra = find(a);
+            const rb = find(b);
+            if (ra !== rb) parent[rb] = ra;
+          };
+
+          for (let t = 0; t < triCount; t++) {
+            const i0 = idx ? idx.getX(t * 3) : t * 3;
+            const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
+            const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+            union(canon[i0], canon[i1]);
+            union(canon[i0], canon[i2]);
+          }
+
+          const compStats = new Map();
+          for (let t = 0; t < triCount; t++) {
+            const i0 = idx ? idx.getX(t * 3) : t * 3;
+            const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
+            const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+            const rootId = find(canon[i0]);
+            let st = compStats.get(rootId);
+            if (!st) {
+              st = {
+                tris: [],
+                minX: Infinity, minY: Infinity, minZ: Infinity,
+                maxX: -Infinity, maxY: -Infinity, maxZ: -Infinity,
+              };
+              compStats.set(rootId, st);
+            }
+            st.tris.push(i0, i1, i2);
+            for (const vi of [i0, i1, i2]) {
+              vW.fromBufferAttribute(pos, vi).applyMatrix4(mw);
+              if (vW.x < st.minX) st.minX = vW.x;
+              if (vW.y < st.minY) st.minY = vW.y;
+              if (vW.z < st.minZ) st.minZ = vW.z;
+              if (vW.x > st.maxX) st.maxX = vW.x;
+              if (vW.y > st.maxY) st.maxY = vW.y;
+              if (vW.z > st.maxZ) st.maxZ = vW.z;
+            }
+          }
+
+          const buckets = new Map();
+          for (const st of compStats.values()) {
+            const cx = (st.minX + st.maxX) * 0.5;
+            const cy = (st.minY + st.maxY) * 0.5;
+            const cz = (st.minZ + st.maxZ) * 0.5;
+            const label = classifyIsland(cx, cy, cz, st.tris.length / 3);
+            let arr = buckets.get(label);
+            if (!arr) {
+              arr = [];
+              buckets.set(label, arr);
+            }
+            for (let k = 0; k < st.tris.length; k++) arr.push(st.tris[k]);
+          }
+
+          for (const [label, triVerts] of buckets.entries()) {
+            const isPalm = label === 'palm';
+            const pivotL = isPalm ? null : pivL[label];
+            const pivotR = isPalm ? null : pivR[label];
+
+            const posL = [];
+            const normL = [];
+            const uvL = [];
+            const posR = [];
+            const normR = [];
+            const uvR = [];
+
+            for (let k = 0; k < triVerts.length; k += 3) {
+              const tri = [triVerts[k], triVerts[k + 1], triVerts[k + 2]];
+
+              // Left hand triangle (original winding)
+              for (const vi of tri) {
+                v.fromBufferAttribute(pos, vi).sub(pLeftWr);
+                if (!isPalm) {
+                  v.sub(pivotL).applyQuaternion(qBasisLInv);
+                }
+                posL.push(v.x, v.y, v.z);
+                if (norm) {
+                  nVec.fromBufferAttribute(norm, vi);
+                  if (!isPalm) nVec.applyQuaternion(qBasisLInv);
+                  normL.push(nVec.x, nVec.y, nVec.z);
+                }
+                if (uv) uvL.push(uv.getX(vi), uv.getY(vi));
+              }
+
+              // Right hand triangle (mirrored X + flipped winding so normals stay outward)
+              for (const vi of [tri[0], tri[2], tri[1]]) {
+                v.fromBufferAttribute(pos, vi).sub(pLeftWr);
+                v.x = -v.x;
+                if (!isPalm) {
+                  v.sub(pivotR).applyQuaternion(qBasisRInv);
+                }
+                posR.push(v.x, v.y, v.z);
+                if (norm) {
+                  nVec.fromBufferAttribute(norm, vi);
+                  nVec.x = -nVec.x;
+                  if (!isPalm) nVec.applyQuaternion(qBasisRInv);
+                  normR.push(nVec.x, nVec.y, nVec.z);
+                }
+                if (uv) uvR.push(uv.getX(vi), uv.getY(vi));
+              }
+            }
+
+            const buildSubMesh = (pArr, nArr, uArr, suffix) => {
+              const subGeo = new THREE.BufferGeometry();
+              subGeo.setAttribute('position', new THREE.Float32BufferAttribute(pArr, 3));
+              if (nArr.length > 0) subGeo.setAttribute('normal', new THREE.Float32BufferAttribute(nArr, 3));
+              else subGeo.computeVertexNormals();
+              if (uArr.length > 0) subGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uArr, 2));
+              subGeo.computeBoundingBox();
+              subGeo.computeBoundingSphere();
+              const subMesh = new THREE.Mesh(subGeo, m.material);
+              subMesh.name = `${m.name}_${label}${suffix}`;
+              subMesh.castShadow = true;
+              subMesh.receiveShadow = true;
+              return subMesh;
+            };
+
+            const meshL = buildSubMesh(posL, normL, uvL, '_L');
+            const meshR = buildSubMesh(posR, normR, uvR, '_R');
+            if (isPalm) {
+              jLWr.add(meshL);
+              jRWr.add(meshR);
+            } else {
+              nodesL[label].add(meshL);
+              nodesR[label].add(meshR);
+            }
+          }
+          geo.dispose();
+        }
+        return true;
+      }
 }
 
 globalThis.FBXExplorer = FBXExplorer;
