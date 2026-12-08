@@ -314,277 +314,306 @@ class RotationGizmo {
   }
 
   _bindEvents(canvasWrap) {
-      let lastHoverCheck = 0;
+        let lastHoverCheck = 0;
 
-      const getMeshTargets = () => {
-        if (typeof this.human.getPickableTargets === 'function') {
-          return this.human.getPickableTargets();
-        }
-        return [
-          ...Object.values(this.human.jointSpheres || {}),
-          ...(this.human.fingerJointSpheres || []),
-          ...(this.human.segmentMeshes || []),
-        ];
-      };
-
-      const isSceneMeshInFront = (humanDist) => {
-        const scene = this.group?.parent;
-        if (!scene) return false;
-        const humanTargets = new Set(getMeshTargets());
-        const hits = this._raycaster.intersectObjects(scene.children, true);
-        for (const h of hits) {
-          const o = h.object;
-          if (!o || !o.isMesh) continue;
-          let vis = true;
-          let skip = false;
-          let cur = o;
-          while (cur) {
-            if (!cur.visible) { vis = false; break; }
-            if (
-              cur.userData?.isAccuDrawManipulator ||
-              cur.userData?.isPivotMarker ||
-              cur.userData?.isGlass ||
-              cur.userData?.isInspectorHelper ||
-              cur.userData?.isInspectorOverlay ||
-              cur.userData?.isCompassPart ||
-              cur.userData?.isDjActivityRing ||
-              cur.userData?.isPickable === false ||
-              cur.name === 'HumanRotationGizmo' ||
-              cur.name === 'AccuDrawManipulatorRoot'
-            ) {
-              skip = true;
-              break;
-            }
-            cur = cur.parent;
+        const getMeshTargets = () => {
+          if (typeof this.human.getPickableTargets === 'function') {
+            return this.human.getPickableTargets();
           }
-          if (!vis || skip) continue;
-          if (humanTargets.has(o)) return false;
-          return h.distance < humanDist - 0.005;
-        }
-        return false;
-      };
+          return [
+            ...Object.values(this.human.jointSpheres || {}),
+            ...(this.human.fingerJointSpheres || []),
+            ...(this.human.segmentMeshes || []),
+          ];
+        };
 
-      const endActiveManip = () => {
-        this._manipDragActive = false;
-        this.jointManipulator?.endDrag();
-        if (this.human.loader?.controls) {
-          this.human.loader.controls.enabled = true;
-        }
-        canvasWrap.style.cursor = this.human.inspector?.isPickingPoints() ? 'crosshair' : 'default';
-        this._hideHudBadge();
-      };
-
-      const onPointerDown = (e) => {
-        if (!this.group || !this.group.parent || !this.human.loader?.camera) return;
-        if (this.human.isAccuDrawDrawingActive?.()) return;
-        if (e.button !== 0 || e.altKey) return;
-
-        const ndc = this._getNdc(canvasWrap, e.clientX, e.clientY);
-        this._raycaster.setFromCamera(ndc, this.human.loader.camera);
-
-        if (this.group && this.group.visible && this.fingerHitTargets?.length > 0) {
-          const fHits = this._raycaster.intersectObjects(this.fingerHitTargets, false);
-          if (fHits.length > 0) {
-            const fh = fHits[0].object.userData;
-            this._beginFingerDrag(canvasWrap, e, fh);
-            canvasWrap.style.cursor = 'grabbing';
-            e.stopImmediatePropagation();
-            e.stopPropagation();
-            return;
-          }
-        }
-
-        if (this.jointManipulator && this.jointManipulator.group.visible) {
-          const mHits = this._raycaster.intersectObjects(this.jointManipulator.getHitTargets(), false);
-          if (mHits.length > 0) {
-            const hitObj = mHits[0].object;
-            if (this.human.loader?.controls) {
-              this.human.loader.controls.enabled = false;
-            }
-            this._manipDragActive = true;
-            this.jointManipulator.beginDrag(e, mHits[0].point, {
-              fromDisc: Boolean(hitObj.userData?.isPlaneDisc),
-              fromRim: Boolean(hitObj.userData?.isPlaneRim),
-              hitObject: hitObj
-            });
-            canvasWrap.style.cursor = 'grabbing';
-            e.stopImmediatePropagation();
-            e.stopPropagation();
-            return;
-          }
-        }
-
-        if (this.human.inspector?.isPickingPoints()) return;
-
-        const bodyHits = this._raycaster.intersectObjects(getMeshTargets(), false);
-        const occluded = bodyHits.length > 0 && isSceneMeshInFront(bodyHits[0].distance);
-        const hitObj = (!occluded && bodyHits.length > 0) ? bodyHits[0].object : null;
-        const hitJoint = (!occluded && bodyHits.length > 0) ? this._resolveHitJoint(bodyHits[0]) : null;
-        const hitFingerKey = hitObj?.userData?.fingerKey || null;
-        const hitHandSide = hitObj?.userData?.handSide || null;
-
-        if (hitJoint) {
-          if (hitJoint === this.human.selectedJoint && !e.shiftKey && this.jointManipulator?.group?.visible) {
-            if (this.human.loader?.controls) {
-              this.human.loader.controls.enabled = false;
-            }
-            this._manipDragActive = true;
-            this.jointManipulator.beginDrag(e, bodyHits[0].point, {
-              fromDisc: false,
-              fromRim: false,
-              fromBody: true,
-              hitObject: hitObj
-            });
-            canvasWrap.style.cursor = 'grabbing';
-            e.stopImmediatePropagation();
-            e.stopPropagation();
-            return;
-          }
-          this._pointerDown = { x: e.clientX, y: e.clientY, hitJoint, hitFingerKey, hitHandSide, shiftKey: e.shiftKey };
-        } else {
-          this._pointerDown = { x: e.clientX, y: e.clientY, hitJoint: null, hitFingerKey: null, hitHandSide: null, shiftKey: e.shiftKey };
-        }
-      };
-
-      const onPointerMove = (e) => {
-        if (!this.group || !this.group.parent) return;
-        if (this.human.isAccuDrawDrawingActive?.() && !this._manipDragActive && !this.fingerDragState) return;
-
-        if (this._manipDragActive && this.jointManipulator) {
-          if (e.buttons !== undefined && (e.buttons & 1) === 0) {
-            endActiveManip();
-            return;
-          }
-          e.stopImmediatePropagation();
-          e.stopPropagation();
-          this.jointManipulator.updateDrag(e);
-          return;
-        }
-
-        if (this.fingerDragState) {
-          if (e.buttons !== undefined && (e.buttons & 1) === 0) {
-            const fds = this.fingerDragState;
-            this.fingerDragState = null;
-            if (this.human.loader?.controls) this.human.loader.controls.enabled = true;
-            if (fds.didChange && fds.preDragSnapshot) this.human.history?.pushSnapshot(fds.preDragSnapshot);
-            this.refresh();
-            return;
-          }
-          e.stopImmediatePropagation();
-          e.stopPropagation();
-          this._updateFingerDrag(e);
-          return;
-        }
-
-        if (this.human.loader?.camera) {
-          const now = performance.now();
-          if (now - lastHoverCheck < 45) return;
-          lastHoverCheck = now;
-
-          const ndc = this._getNdc(canvasWrap, e.clientX, e.clientY);
-          this._raycaster.setFromCamera(ndc, this.human.loader.camera);
-          const fHits = (this.group && this.group.visible && this.fingerHitTargets?.length > 0)
-            ? this._raycaster.intersectObjects(this.fingerHitTargets, false)
-            : [];
-          const mHits = (this.jointManipulator && this.jointManipulator.group.visible)
-            ? this._raycaster.intersectObjects(this.jointManipulator.getHitTargets(), false)
-            : [];
-          if (fHits.length > 0) {
-            canvasWrap.style.cursor = 'grab';
-          } else if (mHits.length > 0) {
-            const isRim = Boolean(mHits[0].object.userData?.isPlaneRim);
-            this.jointManipulator.planeFlipper?.setHoverZone(isRim ? 'rim' : 'disc');
-            canvasWrap.style.cursor = isRim ? 'grab' : 'move';
-          } else {
-            this.jointManipulator?.planeFlipper?.setHoverZone(null);
-            if (this.human.inspector?.isPickingPoints()) {
-              canvasWrap.style.cursor = 'crosshair';
-            } else {
-              const bHits = this._raycaster.intersectObjects(getMeshTargets(), false);
-              const occ = bHits.length > 0 && isSceneMeshInFront(bHits[0].distance);
-              const hitJ = (!occ && bHits.length > 0) ? this._resolveHitJoint(bHits[0]) : null;
-              if (hitJ && hitJ === this.human.selectedJoint) {
-                canvasWrap.style.cursor = 'grab';
-              } else if (hitJ) {
-                canvasWrap.style.cursor = 'pointer';
-              } else {
-                canvasWrap.style.cursor = 'default';
+        const isSceneMeshInFront = (humanDist) => {
+          const scene = this.group?.parent;
+          if (!scene) return false;
+          const humanTargets = new Set(getMeshTargets());
+          const hits = this._raycaster.intersectObjects(scene.children, true);
+          for (const h of hits) {
+            const o = h.object;
+            if (!o || !o.isMesh) continue;
+            let vis = true;
+            let skip = false;
+            let cur = o;
+            while (cur) {
+              if (!cur.visible) { vis = false; break; }
+              if (
+                cur.userData?.isAccuDrawManipulator ||
+                cur.userData?.isPivotMarker ||
+                cur.userData?.isGlass ||
+                cur.userData?.isInspectorHelper ||
+                cur.userData?.isInspectorOverlay ||
+                cur.userData?.isCompassPart ||
+                cur.userData?.isDjActivityRing ||
+                cur.userData?.isPickable === false ||
+                cur.name === 'HumanRotationGizmo' ||
+                cur.name === 'AccuDrawManipulatorRoot'
+              ) {
+                skip = true;
+                break;
               }
+              cur = cur.parent;
             }
+            if (!vis || skip) continue;
+            if (humanTargets.has(o)) return false;
+            return h.distance < humanDist - 0.005;
           }
-        }
-      };
+          return false;
+        };
 
-      const endDrag = (e) => {
-        if (!this.group || !this.group.parent) return;
-        if (this.human.isAccuDrawDrawingActive?.() && !this._manipDragActive && !this.fingerDragState) return;
-        canvasWrap.style.cursor = this.human.inspector?.isPickingPoints() ? 'crosshair' : 'default';
-        this._hideHudBadge();
-
-        if (this._manipDragActive && this.jointManipulator) {
-          endActiveManip();
-          return;
-        }
-
-        if (this.fingerDragState) {
-          const fds = this.fingerDragState;
-          this.fingerDragState = null;
+        const endActiveManip = () => {
+          this._manipDragActive = false;
+          this.jointManipulator?.endDrag();
           if (this.human.loader?.controls) {
             this.human.loader.controls.enabled = true;
           }
-          if (fds.didChange && fds.preDragSnapshot) {
-            this.human.history?.pushSnapshot(fds.preDragSnapshot);
-          }
-          this.refresh();
-          return;
-        }
+          canvasWrap.style.cursor = this.human.inspector?.isPickingPoints() ? 'crosshair' : 'default';
+          this._hideHudBadge();
+        };
 
-        if (this._pointerDown) {
-          const dx = e.clientX - this._pointerDown.x;
-          const dy = e.clientY - this._pointerDown.y;
-          const hitJoint = this._pointerDown.hitJoint;
-          const hitFingerKey = this._pointerDown.hitFingerKey;
-          const hitHandSide = this._pointerDown.hitHandSide;
-          const wasShift = Boolean(e.shiftKey || this._pointerDown.shiftKey);
-          this._pointerDown = null;
-          if (this.human.inspector?.isPickingPoints()) return;
-          if (dx * dx + dy * dy <= 25) {
-            if (hitJoint) {
-              if (hitFingerKey && hitHandSide) {
-                this.human.selectedFinger = { side: hitHandSide, key: hitFingerKey };
-              } else {
-                this.human.selectedFinger = null;
-              }
-              if (wasShift) {
-                const alt = this._pickNextItemAt(canvasWrap, e.clientX, e.clientY, hitJoint);
-                this.human.selectJoint(alt || hitJoint);
-              } else {
-                this.human.selectJoint(hitJoint);
-              }
-            } else {
-              this.human.selectedFinger = null;
-              this.human.deselectJoint();
+        const onPointerDown = (e) => {
+          if (!this.group || !this.group.parent || !this.human.loader?.camera) return;
+          if (this.human.isAccuDrawDrawingActive?.()) return;
+          if (e.button !== 0 || e.altKey) return;
+
+          const ndc = this._getNdc(canvasWrap, e.clientX, e.clientY);
+          this._raycaster.setFromCamera(ndc, this.human.loader.camera);
+
+          if (this.group && this.group.visible && this.fingerHitTargets?.length > 0) {
+            const fHits = this._raycaster.intersectObjects(this.fingerHitTargets, false);
+            if (fHits.length > 0) {
+              const fh = fHits[0].object.userData;
+              this._beginFingerDrag(canvasWrap, e, fh);
+              canvasWrap.style.cursor = 'grabbing';
+              e.stopImmediatePropagation();
+              e.stopPropagation();
+              return;
             }
           }
-        }
-      };
 
-      const onBlur = () => {
-        if (this._manipDragActive) endActiveManip();
-        if (this.fingerDragState) {
-          this.fingerDragState = null;
-          if (this.human.loader?.controls) this.human.loader.controls.enabled = true;
-        }
-      };
+          if (this.jointManipulator && this.jointManipulator.group.visible) {
+            const mHits = this._raycaster.intersectObjects(this.jointManipulator.getHitTargets(), false);
+            if (mHits.length > 0) {
+              const hitObj = mHits[0].object;
+              if (this.human.loader?.controls) {
+                this.human.loader.controls.enabled = false;
+              }
+              this._manipDragActive = true;
+              this.jointManipulator.beginDrag(e, mHits[0].point, {
+                fromDisc: Boolean(hitObj.userData?.isPlaneDisc),
+                fromRim: Boolean(hitObj.userData?.isPlaneRim),
+                fromArrow: Boolean(hitObj.userData?.isPlaneArrow),
+                hitObject: hitObj
+              });
+              canvasWrap.style.cursor = 'grabbing';
+              e.stopImmediatePropagation();
+              e.stopPropagation();
+              return;
+            }
+          }
 
-      canvasWrap.addEventListener('pointerdown', onPointerDown, { capture: true });
-      canvasWrap.addEventListener('pointermove', onPointerMove, { capture: true });
-      window.addEventListener('pointerup', endDrag, { capture: true });
-      window.addEventListener('pointercancel', endDrag, { capture: true });
-      window.addEventListener('blur', onBlur);
+          if (this.human.inspector?.isPickingPoints()) return;
 
-      this._boundEvents = { canvasWrap, onPointerDown, onPointerMove, endDrag, onBlur };
-    }
+          const bodyHits = this._raycaster.intersectObjects(getMeshTargets(), false);
+          const occluded = bodyHits.length > 0 && isSceneMeshInFront(bodyHits[0].distance);
+          const hitObj = (!occluded && bodyHits.length > 0) ? bodyHits[0].object : null;
+          const hitJoint = (!occluded && bodyHits.length > 0) ? this._resolveHitJoint(bodyHits[0]) : null;
+          const hitFingerKey = hitObj?.userData?.fingerKey || null;
+          const hitHandSide = hitObj?.userData?.handSide || null;
+
+          if (hitJoint) {
+            if (hitJoint === this.human.selectedJoint && !e.shiftKey && this.jointManipulator?.group?.visible) {
+              if (this.human.loader?.controls) {
+                this.human.loader.controls.enabled = false;
+              }
+              this._manipDragActive = true;
+              this.jointManipulator.beginDrag(e, bodyHits[0].point, {
+                fromDisc: false,
+                fromRim: false,
+                fromBody: true,
+                hitObject: hitObj
+              });
+              canvasWrap.style.cursor = 'grabbing';
+              e.stopImmediatePropagation();
+              e.stopPropagation();
+              return;
+            }
+            this._pointerDown = { x: e.clientX, y: e.clientY, hitJoint, hitFingerKey, hitHandSide, shiftKey: e.shiftKey };
+          } else {
+            this._pointerDown = { x: e.clientX, y: e.clientY, hitJoint: null, hitFingerKey: null, hitHandSide: null, shiftKey: e.shiftKey };
+          }
+        };
+
+        const onPointerMove = (e) => {
+          if (!this.group || !this.group.parent) return;
+          if (this.human.isAccuDrawDrawingActive?.() && !this._manipDragActive && !this.fingerDragState) return;
+
+          if (this._manipDragActive && this.jointManipulator) {
+            if (e.buttons !== undefined && (e.buttons & 1) === 0) {
+              endActiveManip();
+              return;
+            }
+            e.stopImmediatePropagation();
+            e.stopPropagation();
+            this.jointManipulator.updateDrag(e);
+            return;
+          }
+
+          if (this.fingerDragState) {
+            if (e.buttons !== undefined && (e.buttons & 1) === 0) {
+              const fds = this.fingerDragState;
+              this.fingerDragState = null;
+              if (this.human.loader?.controls) this.human.loader.controls.enabled = true;
+              if (fds.didChange && fds.preDragSnapshot) this.human.history?.pushSnapshot(fds.preDragSnapshot);
+              this.refresh();
+              return;
+            }
+            e.stopImmediatePropagation();
+            e.stopPropagation();
+            this._updateFingerDrag(e);
+            return;
+          }
+
+          if (this.human.loader?.camera) {
+            const now = performance.now();
+            if (now - lastHoverCheck < 35) return;
+            lastHoverCheck = now;
+
+            const ndc = this._getNdc(canvasWrap, e.clientX, e.clientY);
+            this._raycaster.setFromCamera(ndc, this.human.loader.camera);
+            const fHits = (this.group && this.group.visible && this.fingerHitTargets?.length > 0)
+              ? this._raycaster.intersectObjects(this.fingerHitTargets, false)
+              : [];
+            const mHits = (this.jointManipulator && this.jointManipulator.group.visible)
+              ? this._raycaster.intersectObjects(this.jointManipulator.getHitTargets(), false)
+              : [];
+            if (fHits.length > 0) {
+              canvasWrap.style.cursor = 'grab';
+            } else if (mHits.length > 0) {
+              const ho = mHits[0].object;
+              const pf = this.jointManipulator.planeFlipper;
+              const cam = this.human.loader.camera;
+              if (ho.userData?.isPlaneArrow) {
+                const ax = ho.userData.planeAxis || 'u';
+                const sign = ho.userData.planeSign || 1;
+                pf?.setHoverZone('arrow', { axis: ax, sign });
+                const spec = this.jointManipulator.frame.getPlaneSpec(pf.activePlane);
+                const dir = ax === 'v' ? spec.vAxis : spec.uAxis;
+                const colHex = ax === 'v' ? (spec.vColor || spec.colorHex) : (spec.uColor || spec.colorHex);
+                const rect = canvasWrap.getBoundingClientRect();
+                const p0 = this.jointManipulator._anchorWorld.clone().project(cam);
+                const p1 = this.jointManipulator._anchorWorld.clone().addScaledVector(dir, 0.1).project(cam);
+                const deg = (Math.atan2(-(p1.y - p0.y) * rect.height, (p1.x - p0.x) * rect.width) * 180) / Math.PI;
+                canvasWrap.style.cursor = globalThis.AccuDrawManipulator?.getCursorForZone?.('arrow', {
+                  screenAngleDeg: deg,
+                  colorCss: '#' + new this.THREE.Color(colHex).getHexString()
+                }) || 'move';
+              } else if (ho.userData?.isPlaneRim) {
+                const spec = this.jointManipulator.frame.getPlaneSpec(pf.activePlane);
+                const rel = mHits[0].point.clone().sub(this.jointManipulator._anchorWorld);
+                const rimAngle = Math.atan2(rel.dot(spec.vAxis), rel.dot(spec.uAxis));
+                pf?.setHoverZone('rim', { rimAngle });
+                canvasWrap.style.cursor = globalThis.AccuDrawManipulator?.getCursorForZone?.('rim') || 'grab';
+              } else {
+                pf?.setHoverZone('disc');
+                canvasWrap.style.cursor = globalThis.AccuDrawManipulator?.getCursorForZone?.('disc', {
+                  allowTranslate: pf?.allowTranslate,
+                  canRotate: pf?._isRimRotateAllowedForPlane?.()
+                }) || (pf?.allowTranslate ? 'move' : 'grab');
+              }
+            } else {
+              this.jointManipulator?.planeFlipper?.setHoverZone(null);
+              if (this.human.inspector?.isPickingPoints()) {
+                canvasWrap.style.cursor = 'crosshair';
+              } else {
+                const bHits = this._raycaster.intersectObjects(getMeshTargets(), false);
+                const occ = bHits.length > 0 && isSceneMeshInFront(bHits[0].distance);
+                const hitJ = (!occ && bHits.length > 0) ? this._resolveHitJoint(bHits[0]) : null;
+                if (hitJ && hitJ === this.human.selectedJoint) {
+                  canvasWrap.style.cursor = 'grab';
+                } else if (hitJ) {
+                  canvasWrap.style.cursor = 'pointer';
+                } else {
+                  canvasWrap.style.cursor = 'default';
+                }
+              }
+            }
+          }
+        };
+
+        const endDrag = (e) => {
+          if (!this.group || !this.group.parent) return;
+          if (this.human.isAccuDrawDrawingActive?.() && !this._manipDragActive && !this.fingerDragState) return;
+          canvasWrap.style.cursor = this.human.inspector?.isPickingPoints() ? 'crosshair' : 'default';
+          this._hideHudBadge();
+
+          if (this._manipDragActive && this.jointManipulator) {
+            endActiveManip();
+            return;
+          }
+
+          if (this.fingerDragState) {
+            const fds = this.fingerDragState;
+            this.fingerDragState = null;
+            if (this.human.loader?.controls) {
+              this.human.loader.controls.enabled = true;
+            }
+            if (fds.didChange && fds.preDragSnapshot) {
+              this.human.history?.pushSnapshot(fds.preDragSnapshot);
+            }
+            this.refresh();
+            return;
+          }
+
+          if (this._pointerDown) {
+            const dx = e.clientX - this._pointerDown.x;
+            const dy = e.clientY - this._pointerDown.y;
+            const hitJoint = this._pointerDown.hitJoint;
+            const hitFingerKey = this._pointerDown.hitFingerKey;
+            const hitHandSide = this._pointerDown.hitHandSide;
+            const wasShift = Boolean(e.shiftKey || this._pointerDown.shiftKey);
+            this._pointerDown = null;
+            if (this.human.inspector?.isPickingPoints()) return;
+            if (dx * dx + dy * dy <= 25) {
+              if (hitJoint) {
+                if (hitFingerKey && hitHandSide) {
+                  this.human.selectedFinger = { side: hitHandSide, key: hitFingerKey };
+                } else {
+                  this.human.selectedFinger = null;
+                }
+                if (wasShift) {
+                  const alt = this._pickNextItemAt(canvasWrap, e.clientX, e.clientY, hitJoint);
+                  this.human.selectJoint(alt || hitJoint);
+                } else {
+                  this.human.selectJoint(hitJoint);
+                }
+              } else {
+                this.human.selectedFinger = null;
+                this.human.deselectJoint();
+              }
+            }
+          }
+        };
+
+        const onBlur = () => {
+          if (this._manipDragActive) endActiveManip();
+          if (this.fingerDragState) {
+            this.fingerDragState = null;
+            if (this.human.loader?.controls) this.human.loader.controls.enabled = true;
+          }
+        };
+
+        canvasWrap.addEventListener('pointerdown', onPointerDown, { capture: true });
+        canvasWrap.addEventListener('pointermove', onPointerMove, { capture: true });
+        window.addEventListener('pointerup', endDrag, { capture: true });
+        window.addEventListener('pointercancel', endDrag, { capture: true });
+        window.addEventListener('blur', onBlur);
+
+        this._boundEvents = { canvasWrap, onPointerDown, onPointerMove, endDrag, onBlur };
+      }
   _beginPlaneDrag(canvasWrap, e, axisKey, hitPoint = null, cycleOnClick = false) {
         const THREE = this.THREE;
         const jointName = this.human.selectedJoint;
@@ -1566,64 +1595,92 @@ class RotationGizmo {
     }
 
   _syncJointManipulator(jointName, worldPos, scaleUnit, isIKActiveHere) {
-      if (!this.THREE || !this.group || typeof globalThis.AccuDrawManipulator === 'undefined') {
-        return null;
-      }
-      const THREE = this.THREE;
-      const scene = this.group.parent;
-      const cam = this.human.loader?.camera || null;
-      const controls = this.human.loader?.controls || null;
-      const dom = this._canvasWrap || this.human.loader?.renderer?.domElement || null;
-      if (!scene || !dom) return null;
+        if (!this.THREE || !this.group || typeof globalThis.AccuDrawManipulator === 'undefined') {
+          return null;
+        }
+        const THREE = this.THREE;
+        const scene = this.group.parent;
+        const cam = this.human.loader?.camera || null;
+        const controls = this.human.loader?.controls || null;
+        const dom = this._canvasWrap || this.human.loader?.renderer?.domElement || null;
+        if (!scene || !dom) return null;
 
-      if (!this.jointManipulator) {
-        this.jointManipulator = new globalThis.AccuDrawManipulator(THREE, {
-          scene,
-          camera: cam,
-          domElement: dom,
-          autoAttach: true,
-          mode: 'planeFlip',
-          discRadius: 0.095,
-          triadLength: 0.11,
-          snapStep: 0.025,
-          snapDeg: 15,
-          cycleAllOnTap: false,
-          allowRimRotate: true,
-          allowTranslate: isIKActiveHere,
-          onDragStart: (info) => {
-            const jName = this.human.selectedJoint;
-            const isIK = Boolean(this.human.ikEnabled !== false && this._isIKJoint(jName));
-            const planeKey = info.planeKey || this.activeAxisKey;
-            const frame = (!isIK && planeKey) ? this.getWorldAxisFrame(jName, planeKey) : null;
-            this._jointDragCtx = {
-              jointName: jName,
-              isIK,
-              planeKey,
-              startDeg: this.human.pose[jName]?.[planeKey] || 0,
-              startSign: frame ? frame.sign : 1,
-              didMove: false,
-              preDragSnapshot: this.human.history?.captureSnapshot() || null
-            };
-            if (!isIK && planeKey) {
-              this.activeAxisKey = planeKey;
-              this.human.ui?.syncAxisPills?.();
-            }
-          },
-          onDragMove: (info) => {
-            const ctx = this._jointDragCtx;
-            if (!ctx || !ctx.jointName) return;
-            const jName = ctx.jointName;
-
-            if (ctx.isIK && info.worldPos && info.subMode !== 'rotate') {
-              if (typeof globalThis.TwoBoneIKSolver3D === 'undefined') return;
-              const res = globalThis.TwoBoneIKSolver3D.solveHumanLimb({
-                THREE,
-                human: this.human,
+        if (!this.jointManipulator) {
+          this.jointManipulator = new globalThis.AccuDrawManipulator(THREE, {
+            scene,
+            camera: cam,
+            domElement: dom,
+            autoAttach: true,
+            mode: 'planeFlip',
+            discRadius: 0.095,
+            triadLength: 0.11,
+            viewRadiusFraction: 0.072,
+            minVisualScale: 0.22,
+            maxVisualScale: 2.2,
+            snapStep: 0.025,
+            snapDeg: 15,
+            cycleAllOnTap: false,
+            allowRimRotate: true,
+            allowTranslate: isIKActiveHere,
+            onDragStart: (info) => {
+              const jName = this.human.selectedJoint;
+              const isIK = Boolean(this.human.ikEnabled !== false && this._isIKJoint(jName));
+              const planeKey = info.planeKey || this.activeAxisKey;
+              const frame = (!isIK && planeKey) ? this.getWorldAxisFrame(jName, planeKey) : null;
+              this._jointDragCtx = {
                 jointName: jName,
-                targetWorldPos: info.worldPos
-              });
-              if (res) {
+                isIK,
+                planeKey,
+                startDeg: this.human.pose[jName]?.[planeKey] || 0,
+                startSign: frame ? frame.sign : 1,
+                didMove: false,
+                preDragSnapshot: this.human.history?.captureSnapshot() || null
+              };
+              if (!isIK && planeKey) {
+                this.activeAxisKey = planeKey;
+                this.human.ui?.syncAxisPills?.();
+              }
+            },
+            onDragMove: (info) => {
+              const ctx = this._jointDragCtx;
+              if (!ctx || !ctx.jointName) return;
+              const jName = ctx.jointName;
+
+              if (ctx.isIK && info.worldPos && info.subMode !== 'rotate') {
+                if (typeof globalThis.TwoBoneIKSolver3D === 'undefined') return;
+                const res = globalThis.TwoBoneIKSolver3D.solveHumanLimb({
+                  THREE,
+                  human: this.human,
+                  jointName: jName,
+                  targetWorldPos: info.worldPos
+                });
+                if (res) {
+                  ctx.didMove = true;
+                  this.human.applyPose();
+                  this.human.ui?.syncValues?.();
+                  this.human.inspector?.redrawOverlay?.();
+                  this._syncGizmoToJointWorldPos(jName);
+                  this.refreshFingerHandles();
+
+                  const endPos = new THREE.Vector3();
+                  this.human.getJointGizmoWorldPosition(jName, endPos);
+                  this.jointManipulator?.setAnchorPosition(endPos);
+
+                  const labelRoot = res.rootName.replace('left', 'L ').replace('right', 'R ');
+                  const labelMid = res.midName.replace('left', 'L ').replace('right', 'R ');
+                  const planeTag = info.planeKey ? ` [${this.jointManipulator.frame.getPlaneSpec(info.planeKey).label}]` : '';
+                  this._updateHudBadge(
+                    endPos,
+                    `🧲 IK${planeTag} • ${labelRoot} ${Math.round(res.rootPose.flex)}° / ${labelMid} ${Math.round(res.midFlexDeg)}°`,
+                    0x00f2fe
+                  );
+                }
+                return;
+              }
+
+              if (ctx.isIK && info.worldAxis) {
                 ctx.didMove = true;
+                this._applyWorldAxisDeltaToEndJoint(jName, info.worldAxis, info.deltaAngleRad || 0);
                 this.human.applyPose();
                 this.human.ui?.syncValues?.();
                 this.human.inspector?.redrawOverlay?.();
@@ -1632,157 +1689,128 @@ class RotationGizmo {
 
                 const endPos = new THREE.Vector3();
                 this.human.getJointGizmoWorldPosition(jName, endPos);
-                this.jointManipulator?.setAnchorPosition(endPos);
-
-                const labelRoot = res.rootName.replace('left', 'L ').replace('right', 'R ');
-                const labelMid = res.midName.replace('left', 'L ').replace('right', 'R ');
-                const planeTag = info.planeKey ? ` [${this.jointManipulator.frame.getPlaneSpec(info.planeKey).label}]` : '';
+                const meta = HumanPresets.JOINT_LIMITS[jName];
                 this._updateHudBadge(
                   endPos,
-                  `🧲 IK${planeTag} • ${labelRoot} ${Math.round(res.rootPose.flex)}° / ${labelMid} ${Math.round(res.midFlexDeg)}°`,
-                  0x00f2fe
+                  `↻ ${meta?.label || jName} • ${Math.round(info.angleDeg || 0)}°${info.snapped ? ' (Snap)' : ''}`,
+                  info.spec?.colorHex || 0x3fb950
                 );
+                return;
               }
-              return;
-            }
 
-            if (ctx.isIK && info.worldAxis) {
-              ctx.didMove = true;
-              this._applyWorldAxisDeltaToEndJoint(jName, info.worldAxis, info.deltaAngleRad || 0);
+              const axKey = info.planeKey || ctx.planeKey || this.activeAxisKey;
+              const meta = HumanPresets.JOINT_LIMITS[jName];
+              const axMeta = meta?.axes.find((a) => a.key === axKey);
+              if (!axMeta || !this.human.pose[jName]) return;
+
+              const targetDeg = ctx.startDeg + (info.angleDeg || 0) * ctx.startSign;
+              const clamped = Math.max(axMeta.min, Math.min(axMeta.max, targetDeg));
+              if (Math.abs(clamped - (this.human.pose[jName][axKey] || 0)) > 1e-4) {
+                ctx.didMove = true;
+              }
+              this.human.pose[jName][axKey] = clamped;
               this.human.applyPose();
               this.human.ui?.syncValues?.();
               this.human.inspector?.redrawOverlay?.();
               this._syncGizmoToJointWorldPos(jName);
               this.refreshFingerHandles();
 
-              const endPos = new THREE.Vector3();
-              this.human.getJointGizmoWorldPosition(jName, endPos);
-              const meta = HumanPresets.JOINT_LIMITS[jName];
+              const wp = new THREE.Vector3();
+              this.human.getJointGizmoWorldPosition(jName, wp);
+              this.jointManipulator?.setAnchorPosition(wp);
+              const deltaDeg = Math.round(clamped - ctx.startDeg);
+              const signStr = deltaDeg >= 0 ? `+${deltaDeg}` : `${deltaDeg}`;
+              const colorHex = RotationGizmo.AXIS_COLORS[axKey] || 0x58a6ff;
               this._updateHudBadge(
-                endPos,
-                `↻ ${meta?.label || jName} • ${Math.round(info.angleDeg || 0)}°${info.snapped ? ' (Snap)' : ''}`,
-                info.spec?.colorHex || 0x3fb950
+                wp,
+                `${meta.label} • ${axMeta.label.split(' ')[0]}: ${Math.round(clamped)}° (${signStr}°)${info.snapped ? ' • SNAP 15°' : ''}`,
+                colorHex
               );
-              return;
+            },
+            onDragEnd: () => {
+              const ctx = this._jointDragCtx;
+              this._jointDragCtx = null;
+              this._hideHudBadge();
+              if (this.human.loader?.controls) {
+                this.human.loader.controls.enabled = true;
+              }
+              if (ctx?.didMove) {
+                if (ctx.preDragSnapshot) this.human.history?.pushSnapshot(ctx.preDragSnapshot);
+                const endPos = new THREE.Vector3();
+                this.human.getJointGizmoWorldPosition(ctx.jointName, endPos);
+                this.jointManipulator?._applyViewDepth?.(endPos);
+              }
+              this.refresh();
+            },
+            onPlaneChanged: (planeKey, spec) => {
+              const jName = this.human.selectedJoint;
+              if (!jName) return;
+              const isIK = Boolean(this.human.ikEnabled !== false && this._isIKJoint(jName));
+              if (!isIK) {
+                this.activeAxisKey = planeKey;
+                this.human.ui?.syncAxisPills?.();
+                this.human._onGizmoAxisChanged?.(planeKey);
+              }
+              const wp = new THREE.Vector3();
+              this.human.getJointGizmoWorldPosition(jName, wp);
+              const prefix = isIK ? '📐 IK SmartPlane' : '📐 Joint Plane';
+              this._updateHudBadge(wp, `${prefix} → ${spec.label}`, spec.colorHex);
+              setTimeout(() => { if (!this._jointDragCtx) this._hideHudBadge(); }, 1100);
             }
+          });
+          this.jointManipulator._attachedControls = controls;
+          this.jointManipulator._attachedTarget = controls?.target || null;
+          this.ikManipulator = this.jointManipulator;
+        }
 
-            const axKey = info.planeKey || ctx.planeKey || this.activeAxisKey;
-            const meta = HumanPresets.JOINT_LIMITS[jName];
-            const axMeta = meta?.axes.find((a) => a.key === axKey);
-            if (!axMeta || !this.human.pose[jName]) return;
+        const manip = this.jointManipulator;
+        manip._attachedControls = controls;
+        manip._attachedTarget = controls?.target || null;
+        const modeChanged = this._jointManipIsIK !== isIKActiveHere || this._jointManipName !== jointName;
+        this._jointManipIsIK = isIKActiveHere;
+        this._jointManipName = jointName;
 
-            const targetDeg = ctx.startDeg + (info.angleDeg || 0) * ctx.startSign;
-            const clamped = Math.max(axMeta.min, Math.min(axMeta.max, targetDeg));
-            if (Math.abs(clamped - (this.human.pose[jName][axKey] || 0)) > 1e-4) {
-              ctx.didMove = true;
-            }
-            this.human.pose[jName][axKey] = clamped;
-            this.human.applyPose();
-            this.human.ui?.syncValues?.();
-            this.human.inspector?.redrawOverlay?.();
-            this._syncGizmoToJointWorldPos(jName);
-            this.refreshFingerHandles();
-
-            const wp = new THREE.Vector3();
-            this.human.getJointGizmoWorldPosition(jName, wp);
-            this.jointManipulator?.setAnchorPosition(wp);
-            const deltaDeg = Math.round(clamped - ctx.startDeg);
-            const signStr = deltaDeg >= 0 ? `+${deltaDeg}` : `${deltaDeg}`;
-            const colorHex = RotationGizmo.AXIS_COLORS[axKey] || 0x58a6ff;
-            this._updateHudBadge(
-              wp,
-              `${meta.label} • ${axMeta.label.split(' ')[0]}: ${Math.round(clamped)}° (${signStr}°)${info.snapped ? ' • SNAP 15°' : ''}`,
-              colorHex
-            );
-          },
-          onDragEnd: () => {
-            const ctx = this._jointDragCtx;
-            this._jointDragCtx = null;
-            this._hideHudBadge();
-            if (this.human.loader?.controls) {
-              this.human.loader.controls.enabled = true;
-            }
-            if (ctx?.didMove) {
-              if (ctx.preDragSnapshot) this.human.history?.pushSnapshot(ctx.preDragSnapshot);
-              const endPos = new THREE.Vector3();
-              this.human.getJointGizmoWorldPosition(ctx.jointName, endPos);
-              this.jointManipulator?._applyViewDepth?.(endPos);
-            }
-            this.refresh();
-          },
-          onPlaneChanged: (planeKey, spec) => {
-            const jName = this.human.selectedJoint;
-            if (!jName) return;
-            const isIK = Boolean(this.human.ikEnabled !== false && this._isIKJoint(jName));
-            if (!isIK) {
-              this.activeAxisKey = planeKey;
+        if (isIKActiveHere) {
+          const refObj = jointName.endsWith('Wrist') ? this.human.joints.thorax : this.human.joints.pelvis;
+          manip.frame.setPlaneProvider(null);
+          manip.setReferenceObject(refObj || this.human.rootGroup);
+          manip.planeFlipper.cycleAllOnTap = false;
+          manip.planeFlipper.setAllowTranslate(true);
+          if (modeChanged) {
+            manip.frame.clearPreferredPlane();
+            manip.planeFlipper.isPinned = false;
+          }
+        } else {
+          manip.frame.setPlaneProvider(() => this._getJointPlaneSpecs(this.human.selectedJoint));
+          manip.setReferenceObject(null);
+          manip.planeFlipper.cycleAllOnTap = false;
+          manip.planeFlipper.setAllowTranslate(false);
+          if (modeChanged) {
+            manip.frame.clearPreferredPlane();
+            manip.planeFlipper.isPinned = false;
+            const ranked = manip.frame.getEffectiveRankedPlanes(cam, worldPos);
+            const initAxis = ranked[0] || this.activeAxisKey;
+            if (initAxis) {
+              this.activeAxisKey = initAxis;
+              manip.planeFlipper.activePlane = initAxis;
               this.human.ui?.syncAxisPills?.();
-              this.human._onGizmoAxisChanged?.(planeKey);
             }
-            const wp = new THREE.Vector3();
-            this.human.getJointGizmoWorldPosition(jName, wp);
-            const prefix = isIK ? '📐 IK SmartPlane' : '📐 Joint Plane';
-            this._updateHudBadge(wp, `${prefix} → ${spec.label}`, spec.colorHex);
-            setTimeout(() => { if (!this._jointDragCtx) this._hideHudBadge(); }, 1100);
+          } else if (this.activeAxisKey) {
+            manip.planeFlipper.activePlane = this.activeAxisKey;
           }
-        });
-        this.jointManipulator._attachedControls = controls;
-        this.jointManipulator._attachedTarget = controls?.target || null;
-        this.ikManipulator = this.jointManipulator;
-      }
-
-      const manip = this.jointManipulator;
-      manip._attachedControls = controls;
-      manip._attachedTarget = controls?.target || null;
-      const modeChanged = this._jointManipIsIK !== isIKActiveHere || this._jointManipName !== jointName;
-      this._jointManipIsIK = isIKActiveHere;
-      this._jointManipName = jointName;
-
-      if (isIKActiveHere) {
-        const refObj = jointName.endsWith('Wrist') ? this.human.joints.thorax : this.human.joints.pelvis;
-        manip.frame.setPlaneProvider(null);
-        manip.setReferenceObject(refObj || this.human.rootGroup);
-        manip.planeFlipper.cycleAllOnTap = false;
-        manip.planeFlipper.setAllowTranslate(true);
-        if (modeChanged) {
-          manip.frame.clearPreferredPlane();
-          manip.planeFlipper.isPinned = false;
         }
-      } else {
-        manip.frame.setPlaneProvider(() => this._getJointPlaneSpecs(this.human.selectedJoint));
-        manip.setReferenceObject(null);
-        // Tapping joint or inside circle toggles between the 2 most view-aligned joint planes
-        manip.planeFlipper.cycleAllOnTap = false;
-        manip.planeFlipper.setAllowTranslate(false);
+
+        manip.setMode('planeFlip');
+        manip.setAnchorPosition(worldPos);
+        manip.setVisualScale(1.0);
+        manip.lockCameraScale();
+        manip.setVisible(true);
+
         if (modeChanged) {
-          manip.frame.clearPreferredPlane();
-          manip.planeFlipper.isPinned = false;
-          const ranked = manip.frame.getEffectiveRankedPlanes(cam, worldPos);
-          const initAxis = ranked[0] || this.activeAxisKey;
-          if (initAxis) {
-            this.activeAxisKey = initAxis;
-            manip.planeFlipper.activePlane = initAxis;
-            this.human.ui?.syncAxisPills?.();
-          }
-        } else if (this.activeAxisKey) {
-          manip.planeFlipper.activePlane = this.activeAxisKey;
+          manip._applyViewDepth(worldPos);
         }
+        return manip;
       }
-
-      manip.setMode('planeFlip');
-      manip.setAnchorPosition(worldPos);
-      // Keep visual scale fixed once a joint is selected; recompute only when switching joints/IK mode
-      if (modeChanged || !this._lockedJointVisualScale) {
-        this._lockedJointVisualScale = scaleUnit;
-        manip.setVisualScale(scaleUnit);
-      }
-      manip.setVisible(true);
-
-      if (modeChanged) {
-        manip._applyViewDepth(worldPos);
-      }
-      return manip;
-    }
 }
 
 globalThis.RotationGizmo = RotationGizmo;

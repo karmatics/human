@@ -37,42 +37,45 @@ class HumanHistory {
   }
 
   captureShapeSnapshot() {
-    const h = this.human;
-    return JSON.stringify({
-      type: 'human-figure',
-      version: 1,
-      proportions: h.proportions,
-      headOptions: h.headOptions,
-      torsoOptions: h.torsoOptions,
-      handOptions: h.handOptions,
-      footOptions: h.footOptions,
-      sectionProfiles: h.sectionProfiles,
-      shapeOptions: h.shapeOptions,
-    });
-  }
+        const h = this.human;
+        return JSON.stringify({
+          type: 'human-figure',
+          version: 1,
+          proportions: h.proportions,
+          headOptions: h.headOptions,
+          torsoOptions: h.torsoOptions,
+          bezierTorso: h.bezierTorsoSurface ? h.bezierTorsoSurface.toCompactJSON() : null,
+          bezierHead: h.bezierHeadSurface ? h.bezierHeadSurface.toCompactJSON() : null,
+          handOptions: h.handOptions,
+          footOptions: h.footOptions,
+          sectionProfiles: h.sectionProfiles,
+          shapeOptions: h.shapeOptions,
+        });
+      }
 
   captureSnapshot() {
-      const h = this.human;
-      return JSON.stringify({
-        type: 'human-full',
-        version: 1,
-        transform: {
-          position: { ...h.transformOptions.position },
-          orientation: { ...h.transformOptions.orientation },
-          scale: h.transformOptions.scale,
-        },
-        sculptEdits: Array.isArray(h.sculptEdits) ? h.sculptEdits.map((e) => ({ ...e })) : [],
-        pose: h.pose,
-        proportions: h.proportions,
-        headOptions: h.headOptions,
-        torsoOptions: h.torsoOptions,
-        handOptions: h.handOptions,
-        footOptions: h.footOptions,
-        sectionProfiles: h.sectionProfiles,
-        shapeOptions: h.shapeOptions,
-      });
-    }
-
+          const h = this.human;
+          return JSON.stringify({
+            type: 'human-full',
+            version: 1,
+            transform: {
+              position: { ...h.transformOptions.position },
+              orientation: { ...h.transformOptions.orientation },
+              scale: h.transformOptions.scale,
+            },
+            sculptEdits: Array.isArray(h.sculptEdits) ? h.sculptEdits.map((e) => ({ ...e })) : [],
+            pose: h.pose,
+            proportions: h.proportions,
+            headOptions: h.headOptions,
+            torsoOptions: h.torsoOptions,
+            bezierTorso: h.bezierTorsoSurface ? h.bezierTorsoSurface.toCompactJSON() : null,
+            bezierHead: h.bezierHeadSurface ? h.bezierHeadSurface.toCompactJSON() : null,
+            handOptions: h.handOptions,
+            footOptions: h.footOptions,
+            sectionProfiles: h.sectionProfiles,
+            shapeOptions: h.shapeOptions,
+          });
+        }
   applyPoseSnapshot(jsonOrObj) {
       if (!jsonOrObj) return false;
       try {
@@ -104,105 +107,132 @@ class HumanHistory {
         this._restoring = false;
       }
     }
+
   applyShapeSnapshot(jsonOrObj) {
-      if (!jsonOrObj) return false;
-      try {
-        const data = typeof jsonOrObj === 'string' ? JSON.parse(jsonOrObj) : jsonOrObj;
-        const h = this.human;
-        this._restoring = true;
+          if (!jsonOrObj) return false;
+          try {
+            const data = typeof jsonOrObj === 'string' ? JSON.parse(jsonOrObj) : jsonOrObj;
+            const h = this.human;
+            this._restoring = true;
 
-        let anyShape = false;
-        if (data.proportions) { Object.assign(h.proportions, data.proportions); anyShape = true; }
-        if (data.headOptions) { Object.assign(h.headOptions, data.headOptions); anyShape = true; }
-        if (data.torsoOptions) { Object.assign(h.torsoOptions, data.torsoOptions); anyShape = true; }
-        if (data.handOptions) {
-          h.handOptions = typeof HandBuilder !== 'undefined' && typeof HandBuilder.cloneHandOptions === 'function'
-            ? HandBuilder.cloneHandOptions({ ...h.handOptions, ...data.handOptions })
-            : Object.assign(h.handOptions, data.handOptions);
-          anyShape = true;
-        }
-        if (data.footOptions) { Object.assign(h.footOptions, data.footOptions); anyShape = true; }
-        if (data.sectionProfiles) {
-          h.sectionProfiles = HumanPresets.cloneSectionProfiles(data.sectionProfiles);
-          anyShape = true;
-        }
-        if (data.shapeOptions) {
-          Object.assign(h.shapeOptions, data.shapeOptions);
-          anyShape = true;
-        }
-        if (!anyShape && data.pelvisWidth !== undefined) {
-          Object.assign(h.proportions, data);
-          anyShape = true;
-        }
-        if (!anyShape) return false;
+            let anyShape = false;
+            if (data.proportions) { Object.assign(h.proportions, data.proportions); anyShape = true; }
+            if (data.headOptions) { Object.assign(h.headOptions, data.headOptions); anyShape = true; }
+            if (data.torsoOptions) { Object.assign(h.torsoOptions, data.torsoOptions); anyShape = true; }
+            if (data.bezierTorso !== undefined && typeof TorsoBezierSurface !== 'undefined') {
+              h.bezierTorsoSurface = data.bezierTorso ? TorsoBezierSurface.fromCompactJSON(data.bezierTorso) : null;
+              anyShape = true;
+            }
+            if (data.bezierHead !== undefined && typeof TorsoBezierSurface !== 'undefined') {
+              h.bezierHeadSurface = data.bezierHead ? TorsoBezierSurface.fromCompactJSON(data.bezierHead) : null;
+              if (h.bezierHeadSurface) h.bezierHeadSurface.meta.part = 'head';
+              anyShape = true;
+            }
+            if (data.handOptions) {
+              h.handOptions = typeof HandBuilder !== 'undefined' && typeof HandBuilder.cloneHandOptions === 'function'
+                ? HandBuilder.cloneHandOptions({ ...h.handOptions, ...data.handOptions })
+                : Object.assign(h.handOptions, data.handOptions);
+              anyShape = true;
+            }
+            if (data.footOptions) { Object.assign(h.footOptions, data.footOptions); anyShape = true; }
+            if (data.sectionProfiles) {
+              h.sectionProfiles = HumanPresets.cloneSectionProfiles(data.sectionProfiles);
+              anyShape = true;
+            }
+            if (data.shapeOptions) {
+              Object.assign(h.shapeOptions, data.shapeOptions);
+              anyShape = true;
+            }
+            if (!anyShape && data.pelvisWidth !== undefined) {
+              Object.assign(h.proportions, data);
+              anyShape = true;
+            }
+            if (!anyShape) return false;
 
-        if (h.rootGroup) {
-          h._updateMaterials();
-          h._buildSkeleton();
+            if (h.torsoEditor?.isActive) {
+              h.torsoEditor._onHistoryRestored();
+            } else {
+              if (h.rootGroup) {
+                h._updateMaterials();
+                h._buildSkeleton();
+              }
+              h.applyPose();
+            }
+            h.ui?.syncValues();
+            return true;
+          } catch (_) {
+            return false;
+          } finally {
+            this._restoring = false;
+          }
         }
-        h.applyPose();
-        h.ui?.syncValues();
-        return true;
-      } catch (_) {
-        return false;
-      } finally {
-        this._restoring = false;
-      }
-    }
 
   applySnapshot(jsonStr) {
-      if (!jsonStr) return false;
-      try {
-        const data = typeof jsonStr === 'string' ? JSON.parse(jsonStr) : jsonStr;
-        if (data.type === 'human-pose') return this.applyPoseSnapshot(data);
-        if (data.type === 'human-figure') return this.applyShapeSnapshot(data);
+          if (!jsonStr) return false;
+          try {
+            const data = typeof jsonStr === 'string' ? JSON.parse(jsonStr) : jsonStr;
+            if (data.type === 'human-pose') return this.applyPoseSnapshot(data);
+            if (data.type === 'human-figure') return this.applyShapeSnapshot(data);
 
-        const h = this.human;
-        this._restoring = true;
-        let needsRebuild = false;
-        if (data.transform) {
-          h.setTransform(data.transform);
-        }
-        if (Array.isArray(data.sculptEdits)) {
-          h.sculptEdits = data.sculptEdits.map((e) => ({ ...e }));
-          needsRebuild = true;
-        }
-        if (data.proportions) { Object.assign(h.proportions, data.proportions); needsRebuild = true; }
-        if (data.headOptions) { Object.assign(h.headOptions, data.headOptions); needsRebuild = true; }
-        if (data.torsoOptions) { Object.assign(h.torsoOptions, data.torsoOptions); needsRebuild = true; }
-        if (data.handOptions) {
-          h.handOptions = typeof HandBuilder !== 'undefined' && typeof HandBuilder.cloneHandOptions === 'function'
-            ? HandBuilder.cloneHandOptions({ ...h.handOptions, ...data.handOptions })
-            : Object.assign(h.handOptions, data.handOptions);
-          needsRebuild = true;
-        }
-        if (data.footOptions) { Object.assign(h.footOptions, data.footOptions); needsRebuild = true; }
-        if (data.sectionProfiles) {
-          h.sectionProfiles = HumanPresets.cloneSectionProfiles(data.sectionProfiles);
-          needsRebuild = true;
-        }
-        if (data.shapeOptions) {
-          Object.assign(h.shapeOptions, data.shapeOptions);
-          needsRebuild = true;
-        }
-        if (data.pose) {
-          h.pose = HumanPresets.clonePose(data.pose);
-        }
+            const h = this.human;
+            this._restoring = true;
+            let needsRebuild = false;
+            if (data.transform) {
+              h.setTransform(data.transform);
+            }
+            if (Array.isArray(data.sculptEdits)) {
+              h.sculptEdits = data.sculptEdits.map((e) => ({ ...e }));
+              needsRebuild = true;
+            }
+            if (data.proportions) { Object.assign(h.proportions, data.proportions); needsRebuild = true; }
+            if (data.headOptions) { Object.assign(h.headOptions, data.headOptions); needsRebuild = true; }
+            if (data.torsoOptions) { Object.assign(h.torsoOptions, data.torsoOptions); needsRebuild = true; }
+            if (data.bezierTorso !== undefined && typeof TorsoBezierSurface !== 'undefined') {
+              h.bezierTorsoSurface = data.bezierTorso ? TorsoBezierSurface.fromCompactJSON(data.bezierTorso) : null;
+              needsRebuild = true;
+            }
+            if (data.bezierHead !== undefined && typeof TorsoBezierSurface !== 'undefined') {
+              h.bezierHeadSurface = data.bezierHead ? TorsoBezierSurface.fromCompactJSON(data.bezierHead) : null;
+              if (h.bezierHeadSurface) h.bezierHeadSurface.meta.part = 'head';
+              needsRebuild = true;
+            }
+            if (data.handOptions) {
+              h.handOptions = typeof HandBuilder !== 'undefined' && typeof HandBuilder.cloneHandOptions === 'function'
+                ? HandBuilder.cloneHandOptions({ ...h.handOptions, ...data.handOptions })
+                : Object.assign(h.handOptions, data.handOptions);
+              needsRebuild = true;
+            }
+            if (data.footOptions) { Object.assign(h.footOptions, data.footOptions); needsRebuild = true; }
+            if (data.sectionProfiles) {
+              h.sectionProfiles = HumanPresets.cloneSectionProfiles(data.sectionProfiles);
+              needsRebuild = true;
+            }
+            if (data.shapeOptions) {
+              Object.assign(h.shapeOptions, data.shapeOptions);
+              needsRebuild = true;
+            }
+            if (data.pose && !h.torsoEditor?.isActive) {
+              h.pose = HumanPresets.clonePose(data.pose);
+            }
 
-        if (needsRebuild && h.rootGroup) {
-          h._updateMaterials();
-          h._buildSkeleton();
+            if (h.torsoEditor?.isActive) {
+              h.torsoEditor._onHistoryRestored();
+            } else {
+              if (needsRebuild && h.rootGroup) {
+                h._updateMaterials();
+                h._buildSkeleton();
+              }
+              h.applyPose();
+            }
+            h.ui?.syncValues();
+            h.ui?.syncAccuDrawBar?.();
+            return true;
+          } catch (_) {
+            return false;
+          } finally {
+            this._restoring = false;
+          }
         }
-        h.applyPose();
-        h.ui?.syncValues();
-        h.ui?.syncAccuDrawBar?.();
-        return true;
-      } catch (_) {
-        return false;
-      } finally {
-        this._restoring = false;
-      }
-    }
   pushSnapshot(snapshotStr = null) {
     if (this._restoring) return;
     const snap = snapshotStr || this.captureSnapshot();

@@ -1,6 +1,6 @@
 {
   "name": "human",
-  "version": "1.0.2",
+  "version": "1.0.6",
   "description": "Interactive Three.js 3D Human visualizer & composable Lego viewer/editor slices",
   "type": "luno-web-app",
   "mainClass": "Human",
@@ -13,8 +13,11 @@
     "src/SquircleSurface.js",
     "src/HumanPresets.js",
     "src/HeadBuilder.js",
+    "src/TorsoBezierSurface.js",
     "src/TorsoBuilder.js",
     "src/TorsoTweaker.js",
+    "src/TorsoBezierEditor.js",
+    "src/HumanMidiPanel.js",
     "src/HandBuilder.js",
     "src/FootBuilder.js",
     "src/RotationGizmo.js",
@@ -30,6 +33,7 @@
         "src/SquircleSurface.js",
         "src/HumanPresets.js",
         "src/HeadBuilder.js",
+        "src/TorsoBezierSurface.js",
         "src/TorsoBuilder.js",
         "src/HandBuilder.js",
         "src/FootBuilder.js",
@@ -43,14 +47,17 @@
       "files": [
         "Library/GeometryInspector.js",
         "Library/ViewDepth3D.js",
+        "Library/CameraViewTools.js",
         "Library/AccuDrawManipulator.js",
         "src/RotationGizmo.js",
         "src/HumanHistory.js",
         "src/TorsoTweaker.js",
+        "src/TorsoBezierEditor.js",
+        "src/HumanMidiPanel.js",
         "src/FBXExplorer.js",
         "src/HumanUI.js"
       ],
-      "description": "Interactive 3D rotation gizmo, sculpting UI, FBX/GLB Explorer, history & GeometryInspector"
+      "description": "Interactive 3D rotation gizmo, sculpting UI, Torso Bezier SmartPlane Editor, 2D MIDI Panel, FBX/GLB Explorer, history & GeometryInspector"
     }
   },
   "library": [
@@ -59,17 +66,49 @@
     "ThreeJSLoader.js",
     "GeometryInspector.js",
     "ViewDepth3D.js",
+    "CameraViewTools.js",
     "AccuDrawManipulator.js"
   ],
   "styles": [
     "css/teacup.css"
   ],
   "visibilitySets": {
+    "human-light": {
+      "description": "Lean Human posing/Workshop integration API (public surfaces + skeletons; zero GLB/FBX bloat)",
+      "trimMode": "public",
+      "libraryMode": "set",
+      "library": [
+        "Library/AccuDrawManipulator.js:skeleton"
+      ],
+      "files": [
+        "human/luno.json",
+        "human/src/Human.js:public",
+        "human/src/RigAdapter.js",
+        "human/src/HumanPresets.js:public",
+        "human/src/RotationGizmo.js:skeleton"
+      ]
+    },
+    "human-accudraw-gizmo": {
+      "description": "Human joint SmartPlane / 2-Bone IK / Torso Bezier AccuDraw manipulation",
+      "trimMode": "public",
+      "libraryMode": "set",
+      "library": [
+        "Library/AccuDrawManipulator.js:public",
+        "Library/manipulator/TwoBoneIKSolver3D.js"
+      ],
+      "files": [
+        "human/luno.json",
+        "human/src/Human.js:public",
+        "human/src/RotationGizmo.js:public",
+        "human/src/TorsoBezierEditor.js:skeleton"
+      ]
+    },
     "viewer-core": [
       "human/luno.json",
       "human/src/SquircleSurface.js",
       "human/src/HumanPresets.js",
       "human/src/HeadBuilder.js",
+      "human/src/TorsoBezierSurface.js",
       "human/src/TorsoBuilder.js",
       "human/src/HandBuilder.js",
       "human/src/FootBuilder.js",
@@ -80,12 +119,15 @@
       "human/luno.json",
       "Library/GeometryInspector.js",
       "Library/ViewDepth3D.js",
+      "Library/CameraViewTools.js",
       "Library/AccuDrawManipulator.js",
-      "src/RotationGizmo.js",
-      "src/HumanHistory.js",
-      "src/TorsoTweaker.js",
-      "src/FBXExplorer.js",
-      "src/HumanUI.js"
+      "human/src/RotationGizmo.js",
+      "human/src/HumanHistory.js",
+      "human/src/TorsoTweaker.js",
+      "human/src/TorsoBezierEditor.js",
+      "human/src/HumanMidiPanel.js",
+      "human/src/FBXExplorer.js",
+      "human/src/HumanUI.js"
     ]
   },
   "processedCountSinceCheckpoint": 0,
@@ -94,5 +136,5 @@
     "src/Human.js": "2026-09-06T02:27:58.556Z"
   },
   "lastCheckpointTime": "2026-11-25T03:56:50.450Z",
-  "pendingCheckpointDescription": "Clean fork initialized from teacup"
+  "pendingCheckpointDescription": "Added SmartPlane rim-hover highlight, conditional tick marks, universal Z-normal Jog nudging, and 2D MIDI controller in Human"
 }
